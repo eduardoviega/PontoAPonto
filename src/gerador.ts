@@ -10,6 +10,7 @@ import type { Carreira, Dimensoes, Forma, Op, Parte, Receita, Tensao } from './t
 import { DIMENSOES_POR_FORMA, TENSAO_PADRAO } from './tipos.ts';
 import { avaliarOps, instrucaoDe } from './ops.ts';
 import { distribuir } from './distribuir.ts';
+import { aplicarFaixas } from './cores.ts';
 
 export interface OpcoesGerador {
   tensao?: Tensao;
@@ -193,6 +194,8 @@ export function gerarCone(dim: Dimensoes, opcoes: OpcoesGerador = {}): PecaGerad
     const i = Math.min(6, b.total, Math.max(0, alvo - b.total));
     b.adicionar(distribuir(b.total, i, 'aum', r % 2 === 0));
   }
+  // Cone estreito (base já cabe no anel ou chega antes do fim): completa a altura com carreiras retas.
+  if (b.total >= M && b.carreiras.length < T) b.retas(T - b.carreiras.length);
   const notas: string[] = [];
   if (b.total < M) {
     // Pedido mais "achatado" que um disco: completa a base com +6 por carreira.
@@ -283,8 +286,23 @@ export function gerarForma(forma: Forma, dim: Dimensoes, opcoes: OpcoesGerador =
   return GERADORES[forma](dim, opcoes);
 }
 
+/**
+ * Medidas usadas no cálculo. Numa peça achatada o "diâmetro" é a largura de lado a lado da peça achatada,
+ * que é metade da circunferência: o diâmetro de cálculo (o da peça em volta) é 2 × largura ÷ π.
+ */
+export function dimensoesDeCalculo(parte: Pick<Parte, 'dimensoesCm' | 'achatada'>): Dimensoes {
+  const d = parte.dimensoesCm;
+  if (!parte.achatada || d.diametro === undefined) return d;
+  return { ...d, diametro: Math.round(((2 * d.diametro) / Math.PI) * 100) / 100 };
+}
+
+export const NOTA_ACHATADA = 'Peça achatada: não encha. Achate com a abertura reta e costure as duas camadas da borda juntas.';
+
 function montarReceita(parte: Parte, forma: Forma, origem: Receita['origem'], tensao: Tensao, notasExtras: string[] = []): Receita {
-  const peca = gerarForma(forma, parte.dimensoesCm, { tensao, ...(parte.aberto !== undefined ? { aberto: parte.aberto } : {}) });
+  const peca = gerarForma(forma, dimensoesDeCalculo(parte), {
+    tensao,
+    ...(parte.achatada ? { aberto: true } : parte.aberto !== undefined ? { aberto: parte.aberto } : {}),
+  });
   return {
     parteId: parte.id,
     nome: parte.nome,
@@ -295,9 +313,10 @@ function montarReceita(parte: Parte, forma: Forma, origem: Receita['origem'], te
     dimensoesCm: parte.dimensoesCm,
     aberto: peca.aberto,
     tensao,
-    carreiras: peca.carreiras,
-    notas: [...notasExtras, ...peca.notas],
+    carreiras: aplicarFaixas(peca.carreiras, parte),
+    notas: [...notasExtras, ...(parte.achatada ? [NOTA_ACHATADA] : []), ...peca.notas],
     pontosFinais: peca.carreiras.at(-1)?.total ?? 0,
+    ...(parte.achatada ? { achatada: true } : {}),
   };
 }
 

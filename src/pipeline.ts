@@ -24,6 +24,8 @@ export interface RelatorioParte {
   tentativas: Tentativa[];
   /** Erros que sobraram no validador final (deve ser vazio). */
   erros: string[];
+  /** Técnicas da base que foram junto no pedido da parte livre. */
+  tecnicas?: string[];
 }
 
 export interface Projeto {
@@ -52,23 +54,24 @@ export async function gerarProjeto(analise: AnalisePartes, opcoes: OpcoesProjeto
 
   // Partes livres em paralelo (são independentes); primitivas são instantâneas.
   const resultados = await Promise.all(
-    analise.partes.map(async (p): Promise<{ receita: Receita; tentativas: Tentativa[] }> => {
-      let saida: { receita: Receita; tentativas: Tentativa[] };
+    analise.partes.map(async (p): Promise<{ receita: Receita; tentativas: Tentativa[]; tecnicas?: string[] }> => {
+      let saida: { receita: Receita; tentativas: Tentativa[]; tecnicas?: string[] };
       if (p.tipo === 'primitiva') saida = { receita: gerarParte(p, tensao), tentativas: [] };
       else if (opcoes.ia) {
         const r = await escreverParteLivre(opcoes.ia, p, tensao);
         uso = somarUso(uso, r.uso);
         saida = r;
       } else saida = { receita: gerarFallback(p, tensao), tentativas: [] };
-      opcoes.aoTerminarParte?.(relatorioDe(p, saida.receita, saida.tentativas));
+      opcoes.aoTerminarParte?.(relatorioDe(p, saida.receita, saida.tentativas, saida.tecnicas));
       return saida;
     }),
   );
 
   const receitas = resultados.map((r) => r.receita);
-  const relatorio = analise.partes.map((p, i) => relatorioDe(p, receitas[i]!, resultados[i]!.tentativas));
+  const relatorio = analise.partes.map((p, i) => relatorioDe(p, receitas[i]!, resultados[i]!.tentativas, resultados[i]!.tecnicas));
+  const detalhes = analise.detalhes ?? [];
 
-  const montagem = planejarMontagem(analise.partes, receitas);
+  const montagem = planejarMontagem(analise.partes, receitas, detalhes);
   if (opcoes.ia) {
     const m = await escreverMontagemIA(opcoes.ia, montagem, titulo);
     montagem.passos = m.passos;
@@ -76,7 +79,7 @@ export async function gerarProjeto(analise: AnalisePartes, opcoes: OpcoesProjeto
   }
 
   const markdown = [
-    livroDeReceitas(titulo, receitas).trimEnd(),
+    livroDeReceitas(titulo, receitas, detalhes).trimEnd(),
     '',
     '## Montagem',
     '',
@@ -86,9 +89,12 @@ export async function gerarProjeto(analise: AnalisePartes, opcoes: OpcoesProjeto
     '',
   ].join('\n');
 
-  return { titulo, receitas, relatorio, montagem, previa: montarPrevia(analise.partes, receitas), markdown, uso };
+  return { titulo, receitas, relatorio, montagem, previa: montarPrevia(analise.partes, receitas, detalhes), markdown, uso };
 }
 
-function relatorioDe(p: Parte, receita: Receita, tentativas: Tentativa[]): RelatorioParte {
-  return { parteId: p.id, nome: p.nome, tipo: p.tipo, origem: receita.origem, tentativas, erros: validarReceita(receita, p) };
+function relatorioDe(p: Parte, receita: Receita, tentativas: Tentativa[], tecnicas?: string[]): RelatorioParte {
+  return {
+    parteId: p.id, nome: p.nome, tipo: p.tipo, origem: receita.origem, tentativas, erros: validarReceita(receita, p),
+    ...(tecnicas?.length ? { tecnicas } : {}),
+  };
 }

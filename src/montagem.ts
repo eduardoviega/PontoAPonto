@@ -3,10 +3,10 @@
 // e monta a ordem e o texto-base das instruções. A IA pode reescrever o texto (escreverMontagemIA),
 // mas os números e a ordem vêm daqui.
 
-import type { Parte, Receita } from './tipos.ts';
+import type { Detalhe, Parte, Receita } from './tipos.ts';
 import { estimarMedidas } from './medidas.ts';
 import type { ModeloIA, Uso } from './ia/cliente.ts';
-import { usoZero } from './ia/cliente.ts';
+import { TEMPERATURA, usoZero } from './ia/cliente.ts';
 
 /** Abertura maior que esta fração da circunferência máxima da parte de destino não assenta direito. */
 export const FRACAO_MAX_ABERTURA = 0.8;
@@ -18,6 +18,8 @@ export interface Costura {
   local: string;
   quantidade: number;
   aberto: boolean;
+  /** Peça achatada: as duas camadas da borda são costuradas juntas, então a costura mede metade da abertura. */
+  achatada?: boolean;
   /** Pontos da borda que será costurada (abertura; numa peça fechada, a carreira mais larga). */
   pontosBorda: number;
   bordaCm: number;
@@ -37,7 +39,7 @@ const cm = (x: number): string => x.toFixed(1).replace('.', ',');
 /** Artigo pela terminação ("cabeça" → a, "braço" → o). Heurística simples; erra em casos como "mapa". */
 const artigo = (nome: string): string => (/(a|ã|as)$/.test(nome.trim().split(' ')[0] ?? '') ? 'a' : 'o');
 
-export function planejarMontagem(partes: readonly Parte[], receitas: readonly Receita[]): Montagem {
+export function planejarMontagem(partes: readonly Parte[], receitas: readonly Receita[], detalhes: readonly Detalhe[] = []): Montagem {
   const porId = new Map(receitas.map((r) => [r.parteId, r]));
   const parteDe = new Map(partes.map((p) => [p.id, p]));
   const problemas: string[] = [];
@@ -67,13 +69,15 @@ export function planejarMontagem(partes: readonly Parte[], receitas: readonly Re
       continue;
     }
     const m = estimarMedidas(r);
-    const pontosBorda = r.aberto ? r.pontosFinais : m.pontosMax;
+    // Achatada: a borda dobra ao meio e a costura pega as duas camadas juntas (metade dos pontos de cada lado).
+    const borda = r.aberto ? r.pontosFinais : m.pontosMax;
+    const pontosBorda = r.achatada ? Math.ceil(borda / 2) : borda;
     const bordaCm = pontosBorda / r.tensao.pontosPorCm;
     const destino = p.posicao.presaEm ? porId.get(p.posicao.presaEm) : undefined;
     const destinoCm = destino ? estimarMedidas(destino).circunferenciaMaxCm : undefined;
     ordem.push({
       parteId: p.id, nome: p.nome, presaEm: p.posicao.presaEm, local: p.posicao.local, quantidade: p.quantidade,
-      aberto: r.aberto, pontosBorda, bordaCm, ...(destinoCm !== undefined ? { destinoCm } : {}),
+      aberto: r.aberto, ...(r.achatada ? { achatada: true } : {}), pontosBorda, bordaCm, ...(destinoCm !== undefined ? { destinoCm } : {}),
     });
 
     if (destino && destinoCm !== undefined && r.aberto) {
@@ -98,22 +102,46 @@ export function planejarMontagem(partes: readonly Parte[], receitas: readonly Re
     if (c.quantidade > 1) avisos.push(`Prenda as ${c.quantidade} peças de "${c.nome}" com alfinetes antes de costurar, para conferir a simetria.`);
   }
 
-  return { ordem, problemas, avisos, passos: passosBase(ordem, parteDe) };
+  return { ordem, problemas, avisos, passos: passosBase(ordem, parteDe, detalhes) };
 }
 
-function passosBase(ordem: readonly Costura[], parteDe: Map<string, Parte>): string[] {
+const mmOuCm = (d: Detalhe): string => (d.tamanhoCm < 2 ? `${Math.round(d.tamanhoCm * 10)} mm` : `${cm(d.tamanhoCm)} cm`);
+
+/** Passo de um detalhe (olho, bordado, feltro, botão) sobre a parte de destino. */
+function passoDetalhe(d: Detalhe, destino: string): string {
+  const onde = `n${artigo(destino)} ${destino}${d.posicao.local ? ` (${d.posicao.local})` : ''}`;
+  const qtd = d.quantidade > 1 ? `${d.quantidade} ` : '';
+  switch (d.material) {
+    case 'olho-de-seguranca':
+      return `Antes de encher ${artigo(destino)} ${destino}, encaixe ${qtd ? `os ${qtd}` : 'o '}${d.nome} (olho de segurança ${d.cor} de ${mmOuCm(d)}) ${onde} e trave por dentro.`;
+    case 'bordado':
+      return `Borde ${artigo(d.nome)} ${d.nome} com linha ${d.cor} ${onde}, com cerca de ${mmOuCm(d)}.`;
+    case 'feltro':
+      return `Recorte ${qtd}${d.nome} em feltro ${d.cor} (cerca de ${mmOuCm(d)}) e costure ou cole ${onde}.`;
+    case 'botao':
+      return `Costure ${qtd ? `os ${qtd}` : 'o '}${d.nome} (botão ${d.cor} de ${mmOuCm(d)}) ${onde}.`;
+  }
+}
+
+function passosBase(ordem: readonly Costura[], parteDe: Map<string, Parte>, detalhes: readonly Detalhe[] = []): string[] {
   const passos: string[] = [];
+  // Olhos de segurança travam por dentro: vão antes de encher e fechar a peça. Os outros detalhes vão no fim.
+  const nomeDe = (id: string | null): string => (id ? (parteDe.get(id)?.nome ?? id) : '');
+  for (const d of detalhes) if (d.material === 'olho-de-seguranca') passos.push(passoDetalhe(d, nomeDe(d.posicao.presaEm)));
   for (const c of ordem) {
     if (!c.presaEm) continue;
     const destino = parteDe.get(c.presaEm)?.nome ?? c.presaEm;
     const qtd = c.quantidade > 1 ? `as ${c.quantidade} peças de ${c.nome}` : `${artigo(c.nome)} ${c.nome}`;
     const onde = c.local ? ` (${c.local})` : '';
     passos.push(
-      c.aberto
+      c.achatada
+        ? `Achate ${qtd} sem encher e costure n${artigo(destino)} ${destino}${onde}, pegando as duas camadas da borda juntas (${c.pontosBorda} pontos).`
+        : c.aberto
         ? `Encha ${qtd} e costure pela abertura de ${c.pontosBorda} pontos n${artigo(destino)} ${destino}${onde}, ponto a ponto, com o fio deixado no arremate.`
         : `Costure ${qtd} n${artigo(destino)} ${destino}${onde}, passando a agulha pela carreira mais larga (${c.pontosBorda} pontos) e pela superfície da outra peça.`,
     );
   }
+  for (const d of detalhes) if (d.material !== 'olho-de-seguranca') passos.push(passoDetalhe(d, nomeDe(d.posicao.presaEm)));
   passos.push('Esconda as pontas dos fios por dentro da peça e corte rente.');
   return passos;
 }
@@ -138,6 +166,7 @@ export async function escreverMontagemIA(ia: ModeloIA, m: Montagem, nomeBoneco: 
     const r = await ia.gerarJSON({
       etapa: 'montagem',
       esforco: 'low',
+      temperatura: TEMPERATURA.montagem,
       sistema:
         'Você revisa instruções de montagem de amigurumi em português, para iniciantes. ' +
         'Reescreva cada passo de forma clara e acolhedora, mantendo a mesma ordem, um passo por item, ' +

@@ -3,10 +3,26 @@
 // - validarAnalise: mesma regra em código + o que JSON Schema não expressa
 //   (ids únicos, referência de `presaEm`, comprimento ≥ largura do oval).
 
-import { DIMENSOES_POR_FORMA, FORMAS } from './tipos.ts';
+import { DIMENSOES_POR_FORMA, FORMAS, MATERIAIS_DETALHE } from './tipos.ts';
 import type { AnalisePartes, Dimensoes, Forma } from './tipos.ts';
 
 const medida = { type: 'number', exclusiveMinimum: 0, maximum: 200 } as const;
+const fracao = { type: 'number', minimum: 0, maximum: 1 } as const;
+
+const POSICAO = {
+  type: 'object',
+  required: ['presaEm', 'local'],
+  additionalProperties: false,
+  properties: {
+    presaEm: { type: ['string', 'null'] },
+    local: { type: 'string' },
+    alturaRel: { ...fracao, description: 'Altura na parte de destino: 0 = base, 1 = topo.' },
+    anguloGraus: {
+      type: 'number', minimum: 0, maximum: 360,
+      description: 'Visto de cima: 0 = frente, 90 = à direita de quem olha, 180 = costas, 270 = à esquerda de quem olha.',
+    },
+  },
+} as const;
 
 export const SCHEMA_ANALISE = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -36,6 +52,22 @@ export const SCHEMA_ANALISE = {
           cor: { type: 'string', minLength: 1 },
           quantidade: { type: 'integer', minimum: 1, maximum: 20 },
           aberto: { type: 'boolean', description: 'Terminar sem fechar, para encher e costurar.' },
+          achatada: { type: 'boolean', description: 'Peça achatada, sem enchimento (orelha, asa, aba).' },
+          faixas: {
+            type: 'array',
+            maxItems: 8,
+            description: 'Trocas de cor ao longo da peça (0 = anel mágico, 1 = fim).',
+            items: {
+              type: 'object', required: ['cor', 'de'], additionalProperties: false,
+              properties: { cor: { type: 'string', minLength: 1 }, de: fracao },
+            },
+          },
+          conferencia: {
+            type: 'object',
+            required: ['forma', 'probForma', 'probAberta', 'concorda'],
+            additionalProperties: false,
+            properties: { forma: { enum: [...FORMAS, 'livre'] }, probForma: fracao, probAberta: fracao, concorda: { type: 'boolean' } },
+          },
           dimensoesCm: {
             type: 'object',
             additionalProperties: false,
@@ -50,15 +82,7 @@ export const SCHEMA_ANALISE = {
               largura: { ...medida, description: 'Só no oval (≤ comprimento).' },
             },
           },
-          posicao: {
-            type: 'object',
-            required: ['presaEm', 'local'],
-            additionalProperties: false,
-            properties: {
-              presaEm: { type: ['string', 'null'] },
-              local: { type: 'string' },
-            },
-          },
+          posicao: POSICAO,
           confianca: { type: 'number', minimum: 0, maximum: 1 },
         },
         allOf: [
@@ -79,6 +103,25 @@ export const SCHEMA_ANALISE = {
         ],
       },
     },
+    detalhes: {
+      type: 'array',
+      maxItems: 30,
+      description: 'Olhos de segurança, bordados, feltro e botões: vão sobre uma parte e não têm receita.',
+      items: {
+        type: 'object',
+        required: ['id', 'nome', 'material', 'cor', 'quantidade', 'tamanhoCm', 'posicao'],
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string', pattern: '^[a-z0-9]+(-[a-z0-9]+)*$' },
+          nome: { type: 'string', minLength: 1 },
+          material: { enum: MATERIAIS_DETALHE },
+          cor: { type: 'string', minLength: 1 },
+          quantidade: { type: 'integer', minimum: 1, maximum: 20 },
+          tamanhoCm: medida,
+          posicao: POSICAO,
+        },
+      },
+    },
   },
 } as const;
 
@@ -90,7 +133,24 @@ const ehMedida = (v: unknown): v is number => typeof v === 'number' && Number.is
 
 const CAMPOS_PARTE = new Set([
   'id', 'nome', 'tipo', 'forma', 'descricao', 'formaMaisProxima', 'cor', 'quantidade', 'aberto', 'dimensoesCm', 'posicao', 'confianca',
+  'achatada', 'faixas', 'conferencia',
 ]);
+const CAMPOS_DETALHE = new Set(['id', 'nome', 'material', 'cor', 'quantidade', 'tamanhoCm', 'posicao']);
+const ehFracao = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+
+/** `posicao` de uma parte ou detalhe: presaEm, local e, opcionalmente, alturaRel e anguloGraus. */
+function errosPosicao(pos: unknown, r: string): string[] {
+  if (!ehObjeto(pos) || typeof pos.local !== 'string' || !(pos.presaEm === null || typeof pos.presaEm === 'string')) {
+    return [`${r}: posicao deve ter "presaEm" (id ou null) e "local" (texto).`];
+  }
+  const erros: string[] = [];
+  for (const k of Object.keys(pos)) if (!['presaEm', 'local', 'alturaRel', 'anguloGraus'].includes(k)) erros.push(`${r}: posicao tem campo desconhecido "${k}".`);
+  if (pos.alturaRel !== undefined && !ehFracao(pos.alturaRel)) erros.push(`${r}: posicao.alturaRel deve estar entre 0 (base) e 1 (topo).`);
+  if (pos.anguloGraus !== undefined && !(typeof pos.anguloGraus === 'number' && pos.anguloGraus >= 0 && pos.anguloGraus <= 360)) {
+    erros.push(`${r}: posicao.anguloGraus deve estar entre 0 e 360.`);
+  }
+  return erros;
+}
 
 export function validarAnalise(dado: unknown): Resultado<AnalisePartes> {
   const erros: string[] = [];
@@ -121,8 +181,28 @@ export function validarAnalise(dado: unknown): Resultado<AnalisePartes> {
     }
     if (typeof p.confianca !== 'number' || p.confianca < 0 || p.confianca > 1) erros.push(`${r}: confianca deve estar entre 0 e 1.`);
     if (p.aberto !== undefined && typeof p.aberto !== 'boolean') erros.push(`${r}: aberto deve ser booleano.`);
-    if (!ehObjeto(p.posicao) || typeof p.posicao.local !== 'string' || !(p.posicao.presaEm === null || typeof p.posicao.presaEm === 'string')) {
-      erros.push(`${r}: posicao deve ter "presaEm" (id ou null) e "local" (texto).`);
+    if (p.achatada !== undefined && typeof p.achatada !== 'boolean') erros.push(`${r}: achatada deve ser booleano.`);
+    if (p.achatada === true && p.aberto === false) erros.push(`${r}: uma peça achatada termina aberta (as bordas são costuradas juntas).`);
+    erros.push(...errosPosicao(p.posicao, r));
+    if (p.faixas !== undefined) {
+      if (!Array.isArray(p.faixas) || p.faixas.length > 8) erros.push(`${r}: faixas deve ser uma lista com até 8 trocas de cor.`);
+      else {
+        let anterior = -1;
+        p.faixas.forEach((f: unknown, j: number) => {
+          if (!ehObjeto(f) || typeof f.cor !== 'string' || f.cor.trim() === '' || !ehFracao(f.de)) {
+            erros.push(`${r}: faixas[${j}] precisa de "cor" e de "de" entre 0 e 1.`);
+            return;
+          }
+          if (f.de <= anterior) erros.push(`${r}: as faixas de cor devem estar em ordem crescente de "de".`);
+          anterior = f.de;
+        });
+      }
+    }
+    if (p.conferencia !== undefined) {
+      const c = p.conferencia;
+      if (!ehObjeto(c) || !(ehForma(c.forma) || c.forma === 'livre') || !ehFracao(c.probForma) || !ehFracao(c.probAberta) || typeof c.concorda !== 'boolean') {
+        erros.push(`${r}: conferencia inválida.`);
+      }
     }
 
     let forma: Forma | undefined;
@@ -168,6 +248,34 @@ export function validarAnalise(dado: unknown): Resultado<AnalisePartes> {
       else if (!ids.has(alvo)) erros.push(`partes[${i}]: presaEm "${alvo}" não corresponde a nenhuma parte.`);
     }
   });
+
+  if (dado.detalhes !== undefined) {
+    if (!Array.isArray(dado.detalhes)) erros.push('detalhes deve ser uma lista.');
+    else {
+      const idsDetalhe = new Set<string>();
+      dado.detalhes.forEach((d: unknown, i: number) => {
+        const r = `detalhes[${i}]`;
+        if (!ehObjeto(d)) {
+          erros.push(`${r}: deve ser um objeto.`);
+          return;
+        }
+        for (const k of Object.keys(d)) if (!CAMPOS_DETALHE.has(k)) erros.push(`${r}: campo desconhecido "${k}".`);
+        if (typeof d.id !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(d.id)) erros.push(`${r}: id inválido.`);
+        else if (idsDetalhe.has(d.id) || ids.has(d.id)) erros.push(`${r}: id "${d.id}" repetido.`);
+        else idsDetalhe.add(d.id);
+        if (typeof d.nome !== 'string' || d.nome.trim() === '') erros.push(`${r}: nome obrigatório.`);
+        if (typeof d.cor !== 'string' || d.cor.trim() === '') erros.push(`${r}: cor obrigatória.`);
+        if (!(MATERIAIS_DETALHE as readonly unknown[]).includes(d.material)) erros.push(`${r}: material deve ser um de ${MATERIAIS_DETALHE.join(', ')}.`);
+        if (!Number.isInteger(d.quantidade) || (d.quantidade as number) < 1 || (d.quantidade as number) > 20) {
+          erros.push(`${r}: quantidade deve ser inteiro entre 1 e 20.`);
+        }
+        if (!ehMedida(d.tamanhoCm)) erros.push(`${r}: tamanhoCm deve ser um número positivo.`);
+        erros.push(...errosPosicao(d.posicao, r));
+        const alvo = ehObjeto(d.posicao) ? d.posicao.presaEm : null;
+        if (typeof alvo !== 'string' || !ids.has(alvo)) erros.push(`${r}: um detalhe precisa estar preso numa parte (presaEm com o id da parte).`);
+      });
+    }
+  }
 
   // A montagem precisa de uma árvore: pelo menos uma peça principal e nenhum ciclo em presaEm.
   if (erros.length === 0) {

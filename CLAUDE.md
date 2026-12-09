@@ -42,6 +42,12 @@ A abordagem "só prompt" entra apenas como comparação na apresentação.
 - Visão aceita 1 a 5 fotos do mesmo boneco num pedido só. A IA responde num formato só com inteiros
   (`dimensoesMm`, `confiancaPct`, as quatro medidas sempre presentes com 0 = não usa) e o código converte para cm:
   com decimais o Gemini degenerava (5.4e-100, milhares de zeros) e com campos opcionais esquecia a altura do oval.
+- Melhorias de 09/12/2026 (ligadas às aulas): temperatura por etapa (`TEMPERATURA` em `src/ia/cliente.ts`; visão 0,2,
+  partes livres 0,7, montagem 0,3; `GEMINI_TEMPERATURA=padrao` desliga); conferência tipada com Gemini Decisions
+  (`src/ia/conferencia.ts`, `gemini-decision-1`, só responde na API `v1beta`; falha não interrompe a visão);
+  posição em números (`alturaRel` 0–1, `anguloGraus` 0 = frente, 90 = direita de quem olha); `achatada` e `detalhes`
+  (olho de segurança, bordado, feltro, botão); cor por carreira (`faixas` → `Carreira.cor`, metros por cor);
+  base de técnicas em `tecnicas/*.md` (RAG por palavras, máx. 2 por parte livre). Análises antigas não têm esses campos.
 - Fotos: a interface reduz no navegador; o lote reduz com `sharp` (1600 px, JPEG).
 - Cota do Gemini gratuito: 20 pedidos/dia POR MODELO. Reserva automática entre 6 modelos (`MODELOS_GEMINI_RESERVA`,
   decidido em 08/12/2026), uso em `resultados/.cota-gemini.json`; o lote é retomável.

@@ -31,6 +31,32 @@ export interface Posicao {
   presaEm: string | null;
   /** Descrição livre, ex.: "topo da cabeça, lado esquerdo". */
   local: string;
+  /** Altura na parte de destino, de 0 (base) a 1 (topo). Quando existe, a prévia 3D usa este número e não o texto. */
+  alturaRel?: number;
+  /**
+   * Ângulo ao redor da parte de destino, visto de cima, em graus: 0 = frente, 90 = à direita de quem olha a foto,
+   * 180 = costas, 270 = à esquerda de quem olha. Peças em par (quantidade 2) usam o ângulo de uma e espelham a outra.
+   */
+  anguloGraus?: number;
+}
+
+/** Trecho de uma parte com outra cor, medido ao longo da peça (0 = começo, no anel mágico; 1 = fim). */
+export interface FaixaCor {
+  cor: string;
+  /** Onde a faixa começa (0 a 1); vai até a faixa seguinte ou o fim da peça. */
+  de: number;
+}
+
+/** Segunda opinião de um modelo de decisão (Gemini Decisions), com probabilidades calibradas. */
+export interface Conferencia {
+  /** Forma mais provável segundo o modelo de decisão ("livre" = nenhuma forma básica serve). */
+  forma: Forma | 'livre';
+  /** Probabilidade dessa forma (0 a 1). */
+  probForma: number;
+  /** Probabilidade de a peça terminar aberta (0 a 1). */
+  probAberta: number;
+  /** A leitura da IA de visão bate com a do modelo de decisão? */
+  concorda: boolean;
 }
 
 interface ParteBase {
@@ -44,6 +70,15 @@ interface ParteBase {
   confianca: number;
   /** Terminar sem fechar (para encher e costurar). Se ausente, usa o padrão da forma. */
   aberto?: boolean;
+  /**
+   * Peça achatada (orelha, asa, aba): não leva enchimento e é costurada fechada, com as duas camadas juntas.
+   * As medidas são da peça achatada: o "diâmetro" é a largura de lado a lado.
+   */
+  achatada?: boolean;
+  /** Trocas de cor ao longo da peça (a primeira faixa começa em 0). Sem faixas, a peça toda usa `cor`. */
+  faixas?: FaixaCor[];
+  /** Conferência do modelo de decisão, quando houve. */
+  conferencia?: Conferencia;
 }
 
 export interface PartePrimitiva extends ParteBase {
@@ -60,11 +95,29 @@ export interface ParteLivre extends ParteBase {
 
 export type Parte = PartePrimitiva | ParteLivre;
 
+/** Acabamentos que não são crochetados como peça. */
+export type MaterialDetalhe = 'olho-de-seguranca' | 'bordado' | 'feltro' | 'botao';
+export const MATERIAIS_DETALHE: readonly MaterialDetalhe[] = ['olho-de-seguranca', 'bordado', 'feltro', 'botao'];
+
+/** Detalhe aplicado sobre uma parte: olho de segurança, bordado, recorte de feltro, botão. Não tem receita. */
+export interface Detalhe {
+  id: string;
+  nome: string;
+  material: MaterialDetalhe;
+  cor: string;
+  quantidade: number;
+  /** Tamanho do detalhe (diâmetro do olho, largura do bordado), em cm. */
+  tamanhoCm: number;
+  posicao: Posicao;
+}
+
 /** Saída da etapa de visão (e entrada da tela de ajuste). */
 export interface AnalisePartes {
   versao: 1;
   alturaTotalCm: number;
   partes: Parte[];
+  /** Olhos, bordados, feltro e botões (sem receita de crochê). */
+  detalhes?: Detalhe[];
 }
 
 // ---------------------------------------------------------------------------
@@ -101,6 +154,8 @@ export interface Carreira {
   alca?: 'tras';
   /** Observação para quem crocheta. */
   obs?: string;
+  /** Cor do fio a partir desta carreira (só quando muda; sem cor, segue a da carreira anterior ou a da parte). */
+  cor?: string;
   /** Texto em português gerado a partir de `ops`. */
   instrucao: string;
 }
@@ -121,4 +176,6 @@ export interface Receita {
   notas: string[];
   /** Pontos na última carreira: usado para conferir a costura entre partes. */
   pontosFinais: number;
+  /** Peça achatada (sem enchimento, costurada com as duas camadas juntas). */
+  achatada?: boolean;
 }

@@ -23,6 +23,41 @@ export interface PedidoJSON {
   /** JSON Schema da resposta. Restrições que a API não aceita são removidas automaticamente. */
   schema: Record<string, unknown>;
   esforco?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  /**
+   * Temperatura de amostragem (aula 5): baixa para extrair dados (visão), mais alta para criar (partes livres).
+   * Só o Gemini usa; o Claude segue o padrão do modelo.
+   */
+  temperatura?: number;
+}
+
+/** Temperatura de cada etapa. GEMINI_TEMPERATURA=padrao no .env desliga (usa o padrão do modelo). */
+export const TEMPERATURA = { visao: 0.2, partesLivres: 0.7, montagem: 0.3 } as const;
+
+// ---------------------------------------------------------------------------
+// Decisões tipadas (aula 12: Jev / Gemini Decisions)
+// ---------------------------------------------------------------------------
+
+/** Pergunta fechada: escolha entre opções, ou sim/não. */
+export type PerguntaDecisao =
+  | { tipo: 'escolha'; instrucoes: string; opcoes: Record<string, string> }
+  | { tipo: 'simnao'; instrucoes: string; seSim?: string; seNao?: string };
+
+export interface PedidoDecisao {
+  etapa: string;
+  /** Contexto comum a todas as perguntas (vai depois das imagens). */
+  texto: string;
+  imagens?: Imagem[];
+  /** Perguntas por id (o id volta nas respostas). */
+  perguntas: Record<string, PerguntaDecisao>;
+}
+
+export type RespostaUmaDecisao =
+  | { tipo: 'escolha'; escolha: string; probabilidades: Record<string, number> }
+  | { tipo: 'simnao'; probSim: number };
+
+export interface RespostaDecisao {
+  respostas: Record<string, RespostaUmaDecisao>;
+  uso: Uso;
 }
 
 export interface Uso {
@@ -54,6 +89,8 @@ export interface ModeloIA {
   reservar?(pedidos: number): string | undefined;
   readonly preco?: Preco;
   gerarJSON(pedido: PedidoJSON): Promise<RespostaJSON>;
+  /** Perguntas fechadas com probabilidade calibrada (só no Gemini, com o modelo de decisão). */
+  decidir?(pedido: PedidoDecisao): Promise<RespostaDecisao>;
 }
 
 export class ErroIA extends Error {

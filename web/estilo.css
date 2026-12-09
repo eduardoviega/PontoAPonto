@@ -81,6 +81,12 @@ button.secundario.ocupado::after { border-color: var(--accent); border-right-col
 .grade { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
 .grade label { display: grid; gap: 3px; font-size: .75rem; color: var(--muted); font-weight: 600; min-width: 0; }
 .grade .largo { grid-column: 1 / -1; }
+.grade .check { display: flex; align-items: center; gap: 6px; font-size: .8rem; }
+.conferencia { margin: 0; font-size: .8rem; color: var(--warn); }
+.conferencia.ok { color: var(--muted); }
+h3.sub { margin: 18px 0 8px; font-size: 1rem; }
+h3.sub small { font-weight: 400; color: var(--muted); font-size: .8rem; }
+.tecnicas { font-size: .75rem; color: var(--muted); }
 
 .salvos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 12px; align-items: start; }
 .salvo { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); overflow: hidden; display: grid; grid-template-rows: auto 1fr; }

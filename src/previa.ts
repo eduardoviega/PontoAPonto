@@ -2,9 +2,12 @@
 // Cada peça vira um sólido de revolução cujo perfil sai das próprias carreiras da receita:
 // raio de cada carreira = pontos ÷ (pontos/cm) ÷ 2π, e cada carreira sobe `alturaCarreiraCm` pela superfície.
 // Assim a prévia mostra a forma que a receita realmente produz (inclusive as escritas pela IA).
-// O posicionamento é uma heurística a partir do texto de `posicao.local`.
+// As cores seguem a cor de cada carreira (trocas de fio viram faixas).
+// Posição: com `alturaRel` e `anguloGraus` (lidos pela visão), a peça vai para o ponto exato da superfície da
+// peça de destino; sem eles, uma heurística lê o texto de `posicao.local` ("topo", "frente", "laterais").
 
-import type { Parte, Receita } from './tipos.ts';
+import type { Detalhe, MaterialDetalhe, Parte, Posicao, Receita } from './tipos.ts';
+import { coresDasCarreiras } from './cores.ts';
 
 export type Vec3 = [number, number, number];
 
@@ -15,19 +18,41 @@ export interface InstanciaPrevia {
   eixo: Vec3;
 }
 
+/** Trecho do perfil com uma cor: pontos `de` até `ate` (inclusive). */
+export interface SegmentoCor {
+  cor: string;
+  de: number;
+  ate: number;
+}
+
 export interface PecaPrevia {
   parteId: string;
   nome: string;
   cor: string;
   /** Pares [raio, y] em cm, do anel mágico até a última carreira. */
   perfil: [number, number][];
-  /** Escala aplicada nos eixos locais x e z (o oval é achatado num sentido). */
+  /** Faixas de cor ao longo do perfil (uma só quando a peça tem uma cor). */
+  segmentos: SegmentoCor[];
+  /** Escala aplicada nos eixos locais x e z (o oval é achatado num sentido; a peça achatada, no outro). */
   escalaXZ: [number, number];
+  instancias: InstanciaPrevia[];
+}
+
+/** Olho, bordado, feltro ou botão: um disco (ou meia esfera, no olho) encostado na superfície. */
+export interface DetalhePrevia {
+  id: string;
+  nome: string;
+  material: MaterialDetalhe;
+  cor: string;
+  raio: number;
+  espessura: number;
+  /** origem = ponto da superfície; eixo = direção para fora da peça. */
   instancias: InstanciaPrevia[];
 }
 
 export interface Previa {
   pecas: PecaPrevia[];
+  detalhes: DetalhePrevia[];
   /** Raio da esfera que envolve o boneco (para posicionar a câmera). */
   raioCena: number;
 }
@@ -105,6 +130,29 @@ export function corParaHex(nome: string): string {
   return `hsl(${hue}, 45%, 60%)`;
 }
 
+/**
+ * Faixas de cor do perfil. O ponto i do perfil é o topo de uma carreira; a faixa entre os pontos i−1 e i
+ * tem a cor dessa carreira. O primeiro ponto (anel) e o fechamento seguem a carreira vizinha.
+ */
+export function segmentosDaReceita(r: Receita, nPontos: number): SegmentoCor[] {
+  const todas = coresDasCarreiras(r);
+  const cores = r.carreiras.map((c, i) => ({ c, cor: todas[i]! })).filter((x) => x.c.n > 0).map((x) => corParaHex(x.cor));
+  const comecaComCorrentes = r.carreiras[0]?.n === 0;
+  // Cor de cada ponto do perfil, na mesma ordem em que perfilDaReceita os cria.
+  const corDoPonto = (i: number): string => {
+    const k = comecaComCorrentes ? i : i - 1;
+    return cores[Math.max(0, Math.min(cores.length - 1, k))] ?? corParaHex(r.cor);
+  };
+  const segmentos: SegmentoCor[] = [];
+  for (let i = 1; i < nPontos; i++) {
+    const cor = corDoPonto(i);
+    const ultimo = segmentos.at(-1);
+    if (ultimo && ultimo.cor === cor) ultimo.ate = i;
+    else segmentos.push({ cor, de: i - 1, ate: i });
+  }
+  return segmentos.length ? segmentos : [{ cor: corParaHex(r.cor), de: 0, ate: Math.max(0, nPontos - 1) }];
+}
+
 // ---------------------------------------------------------------------------
 // Posicionamento
 // ---------------------------------------------------------------------------
@@ -140,7 +188,76 @@ interface Medida {
   raio: number;
 }
 
-export function montarPrevia(partes: readonly Parte[], receitas: readonly Receita[]): Previa {
+/** Raio do perfil e a inclinação da superfície (dr, dy) na altura local y. */
+function noPerfil(perfil: readonly [number, number][], y: number): { r: number; dr: number; dy: number } {
+  for (let i = 1; i < perfil.length; i++) {
+    const [r0, y0] = perfil[i - 1]!;
+    const [r1, y1] = perfil[i]!;
+    if (y <= y1 || i === perfil.length - 1) {
+      const t = y1 > y0 ? Math.min(1, Math.max(0, (y - y0) / (y1 - y0))) : 1;
+      return { r: r0 + (r1 - r0) * t, dr: r1 - r0, dy: y1 - y0 };
+    }
+  }
+  return { r: perfil[0]?.[0] ?? 0, dr: 0, dy: 1 };
+}
+
+/** Ângulo da k-ésima peça de um grupo: em par, a segunda é espelhada (direita ↔ esquerda de quem olha). */
+export function anguloDaInstancia(angulo: number, k: number, quantidade: number): number {
+  if (quantidade < 2) return angulo;
+  const lado = k % 2 === 0 ? 1 : -1;
+  const par = Math.floor(k / 2);
+  // Ângulo na linha do meio (frente ou costas) não tem espelho: abre 20° para cada lado.
+  const base = Math.abs(Math.sin((angulo * Math.PI) / 180)) < 0.1 ? angulo + 20 : angulo;
+  const espelhado = lado === 1 ? base : 360 - base;
+  return espelhado + lado * par * 20;
+}
+
+/**
+ * Ponto da superfície da peça de destino onde a peça (ou o detalhe) encosta, e a direção para fora (d).
+ * Usa a posição em números quando há e quando a peça de destino está em pé; senão, o texto de `local`.
+ */
+function encaixe(
+  pos: Posicao, k: number, quantidade: number, destino: PecaPrevia, mDestino: Medida, base: InstanciaPrevia, umPorDestino: boolean,
+): { superficie: Vec3; d: Vec3 } {
+  const emPe = Math.abs(base.eixo[1]) > 0.9;
+  if (pos.alturaRel !== undefined && emPe && !umPorDestino) {
+    const sobe = base.eixo[1] > 0;
+    const y = (sobe ? pos.alturaRel : 1 - pos.alturaRel) * mDestino.altura;
+    const { r, dr, dy } = noPerfil(destino.perfil, y);
+    const a = (anguloDaInstancia(pos.anguloGraus ?? 0, k, quantidade) * Math.PI) / 180;
+    // 0° = frente (+z), 90° = à direita de quem olha (+x).
+    const horizontal: Vec3 = [Math.sin(a), 0, Math.cos(a)];
+    const [sx, sz] = destino.escalaXZ;
+    const superficie = somar(somar(base.origem, escalar(base.eixo, y)), [horizontal[0] * r * sx, 0, horizontal[2] * r * sz]);
+    // Normal do sólido de revolução: (dy, −dr) no plano (raio, eixo).
+    const n = Math.hypot(dr, dy) || 1;
+    const d = unit(somar(escalar(horizontal, dy / n), escalar(base.eixo, -dr / n)));
+    return { superficie, d };
+  }
+
+  const { dir, lateral } = direcaoDoLocal(pos.local);
+  let d: Vec3 = [...dir];
+  if (umPorDestino) {
+    // Ex.: uma mão em cada braço: segue a direção em que o braço aponta.
+    d = unit(somar(escalar(base.eixo, -1), escalar(dir, 0.3)));
+  } else if (quantidade > 1) {
+    const lado = k % 2 === 0 ? 1 : -1;
+    const par = Math.floor(k / 2);
+    const pares = Math.ceil(quantidade / 2);
+    d = lateral || Math.abs(d[0]) > 0.01 ? [Math.abs(d[0]) * lado || lado * 0.6, d[1], d[2]] : [lado * 0.5, d[1], d[2] || 0.2];
+    if (pares > 1) d = [d[0], d[1], d[2] + (par - (pares - 1) / 2) * 0.9];
+    d = unit(d);
+  }
+  // Centro e extensão da peça de destino na direção d.
+  const centro = somar(base.origem, escalar(base.eixo, mDestino.altura / 2));
+  const alinh = Math.abs(ponto(d, base.eixo));
+  const extensao = alinh * (mDestino.altura / 2) + (1 - alinh) * mDestino.raio;
+  return { superficie: somar(centro, escalar(d, extensao)), d };
+}
+
+const ESPESSURA: Record<MaterialDetalhe, number> = { 'olho-de-seguranca': 0, bordado: 0.04, feltro: 0.08, botao: 0.15 };
+
+export function montarPrevia(partes: readonly Parte[], receitas: readonly Receita[], detalhes: readonly Detalhe[] = []): Previa {
   const receitaDe = new Map(receitas.map((r) => [r.parteId, r]));
   const medidas = new Map<string, Medida>();
   const pecas = new Map<string, PecaPrevia>();
@@ -155,7 +272,11 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
       const k = Math.sqrt(r.dimensoesCm.comprimento / r.dimensoesCm.largura);
       escalaXZ = [k, 1 / k];
     }
-    pecas.set(p.id, { parteId: p.id, nome: p.nome, cor: corParaHex(p.cor), perfil, escalaXZ, instancias: [] });
+    // Peça achatada: as duas camadas encostam; fica fina no eixo local z.
+    if (r.achatada || p.achatada) escalaXZ = [escalaXZ[0] * 1.4, 0.25];
+    pecas.set(p.id, {
+      parteId: p.id, nome: p.nome, cor: corParaHex(p.cor), perfil, segmentos: segmentosDaReceita(r, perfil.length), escalaXZ, instancias: [],
+    });
   }
 
   // Em largura a partir das peças principais, para o destino já estar posicionado.
@@ -182,6 +303,22 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
     }
   }
 
+  const detalhesPrevia: DetalhePrevia[] = [];
+  for (const det of detalhes) {
+    const destino = det.posicao.presaEm ? pecas.get(det.posicao.presaEm) : undefined;
+    const mDestino = det.posicao.presaEm ? medidas.get(det.posicao.presaEm) : undefined;
+    const base = destino?.instancias[0];
+    if (!destino || !mDestino || !base) continue;
+    const raio = det.tamanhoCm / 2;
+    const espessura = det.material === 'olho-de-seguranca' ? raio : ESPESSURA[det.material];
+    const instancias: InstanciaPrevia[] = [];
+    for (let k = 0; k < det.quantidade; k++) {
+      const { superficie, d } = encaixe(det.posicao, k, det.quantidade, destino, mDestino, base, false);
+      instancias.push({ origem: arred(superficie), eixo: arred(d) });
+    }
+    detalhesPrevia.push({ id: det.id, nome: det.nome, material: det.material, cor: corParaHex(det.cor), raio, espessura, instancias });
+  }
+
   let raioCena = 1;
   for (const peca of pecas.values()) {
     const m = medidas.get(peca.parteId)!;
@@ -190,33 +327,16 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
       raioCena = Math.max(raioCena, norma(centro) + Math.max(m.altura / 2, m.raio));
     }
   }
-  return { pecas: [...pecas.values()], raioCena: Number(raioCena.toFixed(2)) };
+  return { pecas: [...pecas.values()], detalhes: detalhesPrevia, raioCena: Number(raioCena.toFixed(2)) };
 }
 
 function posicionar(p: Parte, destino?: PecaPrevia, mDestino?: Medida, peca?: PecaPrevia, m?: Medida): void {
   if (!destino || !mDestino || !peca || !m || destino.instancias.length === 0) return;
-  const { dir, lateral } = direcaoDoLocal(p.posicao.local);
   const umPorDestino = destino.instancias.length > 1 && destino.instancias.length === p.quantidade;
 
   for (let k = 0; k < p.quantidade; k++) {
     const base = destino.instancias[umPorDestino ? k : 0]!;
-    let d: Vec3 = [...dir];
-    if (umPorDestino) {
-      // Ex.: uma mão em cada braço: segue a direção em que o braço aponta.
-      d = unit(somar(escalar(base.eixo, -1), escalar(dir, 0.3)));
-    } else if (p.quantidade > 1) {
-      const lado = k % 2 === 0 ? 1 : -1;
-      const par = Math.floor(k / 2);
-      const pares = Math.ceil(p.quantidade / 2);
-      d = lateral || Math.abs(d[0]) > 0.01 ? [Math.abs(d[0]) * lado || lado * 0.6, d[1], d[2]] : [lado * 0.5, d[1], d[2] || 0.2];
-      if (pares > 1) d = [d[0], d[1], d[2] + (par - (pares - 1) / 2) * 0.9];
-      d = unit(d);
-    }
-    // Centro e extensão da peça de destino na direção d.
-    const centro = somar(base.origem, escalar(base.eixo, mDestino.altura / 2));
-    const alinh = Math.abs(ponto(d, base.eixo));
-    const extensao = alinh * (mDestino.altura / 2) + (1 - alinh) * mDestino.raio;
-    const superficie = somar(centro, escalar(d, extensao));
+    const { superficie, d } = encaixe(p.posicao, k, p.quantidade, destino, mDestino, base, umPorDestino);
     const fechada = (peca.perfil.at(-1)?.[0] ?? 0) === 0;
     if (fechada) {
       // Peça fechada e cheia (cabeça, olho, caveira): fica em pé, encostada e um pouco afundada no destino.

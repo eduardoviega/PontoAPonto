@@ -8,9 +8,10 @@
 
 import { validarAnalise } from '../schema-partes.ts';
 import type { AnalisePartes } from '../tipos.ts';
-import { FORMAS } from '../tipos.ts';
-import { ErroIA, somarUso, usoZero } from './cliente.ts';
+import { FORMAS, MATERIAIS_DETALHE } from '../tipos.ts';
+import { ErroIA, TEMPERATURA, somarUso, usoZero } from './cliente.ts';
 import type { Imagem, ModeloIA, Uso } from './cliente.ts';
+import { conferirAnalise } from './conferencia.ts';
 
 export const MAX_TENTATIVAS_VISAO = 3;
 export const MAX_FOTOS = 5;
@@ -34,13 +35,29 @@ Para cada parte:
 - quantidade: partes repetidas (2 orelhas, 4 patas) viram UMA parte com quantidade > 1.
 - presaEm: id da parte onde esta é costurada ("" só para a peça principal, normalmente o corpo ou a cabeça);
   local: onde costurar, em português, usando palavras como "topo", "base", "laterais", "frente", "esquerda", "direita".
+- alturaPct e anguloGraus: a posição em números na parte de destino (presaEm).
+    alturaPct: 0 = base da parte de destino, 50 = meio, 100 = topo.
+    anguloGraus: visto de cima, 0 = frente, 90 = à direita de quem olha a foto, 180 = costas, 270 = à esquerda de quem olha.
+    Peças em par (quantidade 2): dê o ângulo da que fica à direita de quem olha; a outra é espelhada.
+    Ex.: olhos no rosto, um pouco acima do meio → alturaPct 60, anguloGraus 25. Orelhas no topo → alturaPct 95, anguloGraus 60.
+    Para a peça principal use 0 e 0.
+- achatada: true para peças finas, sem enchimento, costuradas com as duas camadas juntas (orelha achatada, asa, aba,
+  nadadeira). Nesse caso as medidas são da peça achatada: o diâmetro é a largura de lado a lado.
+- faixas: trocas de cor ao longo da peça, do começo (anel mágico, normalmente embaixo ou na ponta) ao fim.
+  dePct = onde a cor começa (0 a 100). Ex.: cabeça com a metade de baixo bege e a de cima marrom →
+  [{"cor": "bege", "dePct": 0}, {"cor": "marrom", "dePct": 50}]. Peça de uma cor só → [].
 - final: "aberto" para partes costuradas pela abertura (braços, pernas, orelhas, focinho), "fechado" para peças
   fechadas e cheias, "padrao" para usar o padrão da forma (esfera e oval fechados, cilindro e cone abertos).
 - cor: nome simples em português ("marrom", "bege", "rosa claro").
 - confiancaPct: de 0 a 100, quão segura é a leitura desta parte (partes escondidas ou ambíguas ficam abaixo de 60).
 - id em minúsculas, com hífen (ex.: "orelha", "pata-traseira").
 
-Ignore detalhes que não são crochetados como peça: olhos de segurança, bordados, linhas de costura.
+Detalhes que NÃO são crochetados como peça vão em "detalhes", não em "partes":
+- material "olho-de-seguranca" (olhos e focinhos de plástico), "bordado" (boca, sobrancelha, bochecha bordada),
+  "feltro" (recortes colados ou costurados), "botao".
+- tamanhoMm: diâmetro do olho ou largura do bordado/recorte; presaEm: id da parte onde vai (nunca ""); local, alturaPct e
+  anguloGraus como nas partes.
+Olho grande feito de crochê (bolinha costurada) é parte; olho de plástico ou bordado é detalhe.
 Prefira poucas partes bem escolhidas a muitas partes pequenas.`;
 
 // ---------------------------------------------------------------------------
@@ -52,14 +69,17 @@ const mm = (descricao: string) => ({ type: 'integer', description: descricao }) 
 export const SCHEMA_VISAO_IA = {
   type: 'object',
   additionalProperties: false,
-  required: ['partes'],
+  required: ['partes', 'detalhes'],
   properties: {
     partes: {
       type: 'array',
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['id', 'nome', 'tipo', 'forma', 'descricao', 'cor', 'quantidade', 'final', 'dimensoesMm', 'presaEm', 'local', 'confiancaPct'],
+        required: [
+          'id', 'nome', 'tipo', 'forma', 'descricao', 'cor', 'quantidade', 'final', 'dimensoesMm', 'presaEm', 'local',
+          'alturaPct', 'anguloGraus', 'achatada', 'faixas', 'confiancaPct',
+        ],
         properties: {
           id: { type: 'string', description: 'Minúsculas com hífen, ex.: "orelha".' },
           nome: { type: 'string', description: 'Nome em português.' },
@@ -86,7 +106,39 @@ export const SCHEMA_VISAO_IA = {
           },
           presaEm: { type: 'string', description: 'id da parte onde é costurada; "" para a peça principal.' },
           local: { type: 'string' },
+          alturaPct: { type: 'integer', description: 'Altura na parte de destino: 0 = base, 100 = topo.' },
+          anguloGraus: { type: 'integer', description: '0 = frente, 90 = direita de quem olha, 180 = costas, 270 = esquerda de quem olha.' },
+          achatada: { type: 'boolean', description: 'Peça fina, sem enchimento (orelha achatada, asa, aba).' },
+          faixas: {
+            type: 'array',
+            description: 'Trocas de cor do começo ao fim da peça; [] para uma cor só.',
+            items: {
+              type: 'object', additionalProperties: false, required: ['cor', 'dePct'],
+              properties: { cor: { type: 'string' }, dePct: { type: 'integer', description: '0 a 100.' } },
+            },
+          },
           confiancaPct: { type: 'integer', description: '0 a 100.' },
+        },
+      },
+    },
+    detalhes: {
+      type: 'array',
+      description: 'Olhos de segurança, bordados, feltro e botões (não são crochetados).',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'nome', 'material', 'cor', 'quantidade', 'tamanhoMm', 'presaEm', 'local', 'alturaPct', 'anguloGraus'],
+        properties: {
+          id: { type: 'string' },
+          nome: { type: 'string' },
+          material: { enum: MATERIAIS_DETALHE },
+          cor: { type: 'string' },
+          quantidade: { type: 'integer' },
+          tamanhoMm: mm('Diâmetro do olho ou largura do bordado/recorte.'),
+          presaEm: { type: 'string', description: 'id da parte onde o detalhe vai.' },
+          local: { type: 'string' },
+          alturaPct: { type: 'integer' },
+          anguloGraus: { type: 'integer' },
         },
       },
     },
@@ -95,6 +147,35 @@ export const SCHEMA_VISAO_IA = {
 
 const ehObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const umaCasa = (x: number): number => Math.round(x * 10) / 10;
+const pct = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(100, Math.max(0, v))) / 100 : undefined;
+const graus = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.round(((v % 360) + 360) % 360) : undefined;
+
+/** presaEm + local + posição em números (a peça principal não tem posição numérica). */
+function posicaoDe(presaEm: unknown, local: unknown, alturaPct: unknown, anguloGraus: unknown): Record<string, unknown> {
+  const destino = typeof presaEm === 'string' && presaEm.trim() ? presaEm.trim() : null;
+  const alturaRel = destino ? pct(alturaPct) : undefined;
+  const angulo = destino ? graus(anguloGraus) : undefined;
+  return {
+    presaEm: destino,
+    local: typeof local === 'string' ? local : '',
+    ...(alturaRel !== undefined ? { alturaRel } : {}),
+    ...(angulo !== undefined ? { anguloGraus: angulo } : {}),
+  };
+}
+
+/** Faixas em % → frações em ordem, sem repetições; uma faixa só da cor da parte não é troca nenhuma. */
+function faixasDe(v: unknown, corDaParte: unknown): { cor: string; de: number }[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const lista = v
+    .filter((f): f is { cor: string; dePct: number } => ehObj(f) && typeof f.cor === 'string' && f.cor.trim() !== '' && typeof f.dePct === 'number')
+    .map((f) => ({ cor: f.cor.trim(), de: pct(f.dePct)! }))
+    .sort((a, b) => a.de - b.de)
+    .filter((f, i, a) => i === 0 || (f.de > a[i - 1]!.de && f.cor !== a[i - 1]!.cor));
+  if (lista.length === 0 || (lista.length === 1 && lista[0]!.cor === corDaParte)) return undefined;
+  return lista;
+}
 
 /**
  * Resposta da IA → formato interno (cm, confiança 0–1). Só converte o que reconhece; o que vier
@@ -107,7 +188,7 @@ export function converterRespostaVisao(valor: unknown, alturaTotalCm: number): u
     alturaTotalCm,
     partes: valor.partes.map((p: unknown) => {
       if (!ehObj(p)) return p;
-      const { tipo, forma, descricao, final, dimensoesMm, presaEm, local, confiancaPct, ...resto } = p;
+      const { tipo, forma, descricao, final, dimensoesMm, presaEm, local, confiancaPct, alturaPct, anguloGraus, achatada, faixas, ...resto } = p;
       const dimensoesCm = ehObj(dimensoesMm)
         ? Object.fromEntries(
             Object.entries(dimensoesMm)
@@ -119,12 +200,27 @@ export function converterRespostaVisao(valor: unknown, alturaTotalCm: number): u
         ...resto,
         tipo,
         ...(tipo === 'livre' ? { formaMaisProxima: forma, descricao } : { forma }),
-        ...(final === 'aberto' ? { aberto: true } : final === 'fechado' ? { aberto: false } : {}),
+        // Peça achatada termina sempre aberta: as duas camadas da borda são costuradas juntas.
+        ...(achatada === true ? { achatada: true, aberto: true } : final === 'aberto' ? { aberto: true } : final === 'fechado' ? { aberto: false } : {}),
+        ...(faixasDe(faixas, resto.cor) ? { faixas: faixasDe(faixas, resto.cor) } : {}),
         dimensoesCm,
-        posicao: { presaEm: typeof presaEm === 'string' && presaEm.trim() ? presaEm.trim() : null, local: typeof local === 'string' ? local : '' },
+        posicao: posicaoDe(presaEm, local, alturaPct, anguloGraus),
         confianca: typeof confiancaPct === 'number' ? Math.min(1, Math.max(0, confiancaPct / 100)) : confiancaPct,
       };
     }),
+    ...(Array.isArray(valor.detalhes) && valor.detalhes.length
+      ? {
+          detalhes: valor.detalhes.map((d: unknown) => {
+            if (!ehObj(d)) return d;
+            const { tamanhoMm, presaEm, local, alturaPct, anguloGraus, ...resto } = d;
+            return {
+              ...resto,
+              tamanhoCm: typeof tamanhoMm === 'number' ? umaCasa(tamanhoMm / 10) : tamanhoMm,
+              posicao: posicaoDe(presaEm, local, alturaPct, anguloGraus),
+            };
+          }),
+        }
+      : {}),
   };
 }
 
@@ -135,6 +231,10 @@ const paraFormatoIA = (erro: string): string =>
     .replace(/dimensoesCm/g, 'dimensoesMm')
     .replace(/formaMaisProxima/g, 'forma')
     .replace(/confianca deve estar entre 0 e 1/, 'confiancaPct deve estar entre 0 e 100')
+    .replace(/tamanhoCm deve ser um número positivo/, 'tamanhoMm deve ser um inteiro positivo (mm)')
+    .replace(/posicao\.alturaRel deve estar entre 0 \(base\) e 1 \(topo\)/, 'alturaPct deve estar entre 0 e 100')
+    .replace(/"de" entre 0 e 1/, '"dePct" entre 0 e 100')
+    .replace(/posicao\.anguloGraus/g, 'anguloGraus')
     .replace(/presaEm = null/g, 'presaEm = ""');
 
 // ---------------------------------------------------------------------------
@@ -147,6 +247,8 @@ export interface ResultadoVisao {
   /** Erros de cada tentativa que falhou (para a tela de ajuste e para o relatório). */
   errosPorTentativa: string[][];
   uso: Uso;
+  /** Conferência com o modelo de decisão (quando o provedor tem um). */
+  conferencia?: { feita: true; discordancias: string[] } | { feita: false; motivo: string };
 }
 
 export interface EntradaVisao {
@@ -155,6 +257,8 @@ export interface EntradaVisao {
   alturaTotalCm: number;
   /** Observação do usuário (ex.: "o chapéu é removível"). */
   observacao?: string;
+  /** Conferir as partes com o modelo de decisão, se houver (padrão: sim). */
+  conferir?: boolean;
 }
 
 export async function analisarFoto(ia: ModeloIA, e: EntradaVisao): Promise<ResultadoVisao> {
@@ -191,6 +295,7 @@ export async function analisarFoto(ia: ModeloIA, e: EntradaVisao): Promise<Resul
         texto: partesTexto.filter(Boolean).join('\n'),
         imagens: e.imagens,
         schema: SCHEMA_VISAO_IA,
+        temperatura: TEMPERATURA.visao,
       });
     } catch (erro) {
       // Resposta cortada, recusa ou JSON inválido costumam ser esporádicos: conta como tentativa e pede de novo.
@@ -201,7 +306,17 @@ export async function analisarFoto(ia: ModeloIA, e: EntradaVisao): Promise<Resul
     }
     uso = somarUso(uso, r.uso);
     const v = validarAnalise(converterRespostaVisao(r.valor, e.alturaTotalCm));
-    if (v.ok) return { analise: v.valor, tentativas: tentativa, errosPorTentativa, uso };
+    if (v.ok) {
+      const resultado: ResultadoVisao = { analise: v.valor, tentativas: tentativa, errosPorTentativa, uso };
+      if (e.conferir === false || !ia.decidir) return resultado;
+      try {
+        const c = await conferirAnalise(ia, v.valor, e.imagens);
+        return { ...resultado, analise: c.analise, uso: somarUso(uso, c.uso), conferencia: { feita: true, discordancias: c.discordancias } };
+      } catch (erro) {
+        // A conferência é um extra: se o modelo de decisão falhar (cota, indisponível), segue com a leitura da visão.
+        return { ...resultado, conferencia: { feita: false, motivo: erro instanceof Error ? erro.message : String(erro) } };
+      }
+    }
     errosPorTentativa.push(v.erros);
     anterior = r.valor;
   }

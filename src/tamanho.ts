@@ -5,7 +5,7 @@
 // As mensagens são em português e dizem a faixa aceitável, porque voltam para a IA no loop de correção.
 
 import type { Forma, Parte, Receita } from './tipos.ts';
-import { ABERTO_PADRAO } from './gerador.ts';
+import { ABERTO_PADRAO, dimensoesDeCalculo } from './gerador.ts';
 import { estimarMedidas } from './medidas.ts';
 
 export interface OpcoesTamanho {
@@ -38,8 +38,8 @@ const formaDe = (p: Parte): Forma => (p.tipo === 'primitiva' ? p.forma : p.forma
 export function alvoDaParte(parte: Parte, pontosPorCm: number): AlvoTamanho {
   const forma = formaDe(parte);
   // A esfera do gerador é sempre fechada.
-  const aberto = forma === 'esfera' ? false : (parte.aberto ?? ABERTO_PADRAO[forma]);
-  const { diametro = 0, altura = 0, comprimento = 0, largura = 0 } = parte.dimensoesCm;
+  const aberto = forma === 'esfera' ? false : parte.achatada ? true : (parte.aberto ?? ABERTO_PADRAO[forma]);
+  const { diametro = 0, altura = 0, comprimento = 0, largura = 0 } = dimensoesDeCalculo(parte);
   const fundo = diametro / 2; // raio do disco do fundo/tampa
   switch (forma) {
     case 'esfera':

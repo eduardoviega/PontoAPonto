@@ -52,6 +52,8 @@ usa um modelo só nas três abordagens. Limite por minuto: espera e tenta de nov
 | `GEMINI_API_KEY` | Chave do Gemini (provedor padrão) |
 | `GEMINI_MODELO` | Modelo preferido, vai para o começo da fila (padrão `gemini-4-hydrogen`) |
 | `GEMINI_MODELOS` | Fila inteira da reserva, separada por vírgulas |
+| `GEMINI_MODELO_DECISAO` | Modelo da conferência tipada (Gemini Decisions; padrão `gemini-decision-1`, chamado na API `v1beta`) |
+| `GEMINI_TEMPERATURA=padrao` | Desliga a temperatura por etapa (o Google avisa que temperatura baixa pode causar repetição nos modelos 3.x) |
 | `ANTHROPIC_API_KEY` + `AMIGURUMI_PROVEDOR=claude` | Usa o Claude (Opus 5.5) em vez do Gemini; a API é paga |
 | `PORT` | Porta do servidor (padrão 3000) |
 
@@ -68,14 +70,17 @@ ou monte as partes à mão na tela de ajuste) e as partes livres usam a forma b�
 | `src/ia/gemini.ts` | Implementação com o Gemini (JSON Schema na resposta, novas tentativas em 429) e a reserva automática entre modelos |
 | `src/ia/cota.ts` | Uso diário de cada modelo (zera no dia do Pacífico, como a cota do Google) |
 | `src/testar-ia.ts` | `npm run testar-ia`: confere chave, modelo, imagem e JSON numa chamada minúscula |
-| `src/ia/visao.ts` | **Etapa 1** – 1 a 5 fotos do mesmo boneco → partes, com até 3 tentativas devolvendo os erros do validador. A IA responde só com inteiros (mm e %), porque decimais degeneravam no Gemini |
+| `src/ia/visao.ts` | **Etapa 1** – 1 a 5 fotos do mesmo boneco → partes e detalhes, com até 3 tentativas devolvendo os erros do validador. A IA responde só com inteiros (mm, %, graus), porque decimais degeneravam no Gemini. Temperatura 0,2 |
+| `src/ia/conferencia.ts` | Segunda opinião tipada (Gemini Decisions): forma (escolha) e final aberto (sim/não) de cada parte, com probabilidade calibrada; marca discordâncias sem trocar nada |
+| `src/tecnicas.ts`, `tecnicas/` | Base de técnicas (fichas com cabeçalho, como skills): as 2 mais parecidas com a parte livre vão no pedido à IA, com exemplo conferido |
+| `src/cores.ts` | Faixas de cor → cor por carreira; metros de fio por cor |
 | `src/gerador.ts`, `src/distribuir.ts` | **Etapa 3** – esfera, cilindro, cone, oval; `gerarFallback` |
 | `src/ia/partes-livres.ts` | **Etapas 4–5** – IA escreve a parte livre (ops + total) + loop de correção + fallback |
 | `src/consistencia.ts` | Validador de consistência (aritmética de cada carreira) |
 | `src/tamanho.ts`, `src/medidas.ts` | Validador de forma/tamanho (circunferência, nº de carreiras, fechamento) |
 | `src/validador.ts` | `validarReceita`: consistência e, se a conta fechar, tamanho |
 | `src/montagem.ts` | **Etapa 6** – ordem de costura, abertura × destino, passos (IA só reescreve se mantiver os números) |
-| `src/previa.ts` | **Etapa 7** – perfil 3D de cada peça calculado das carreiras + posicionamento pelo texto do local |
+| `src/previa.ts` | **Etapa 7** – perfil 3D de cada peça calculado das carreiras, faixas de cor, detalhes; posição por altura % + ângulo (ou pelo texto do local) |
 | `src/pipeline.ts` | Orquestra tudo a partir da análise ajustada |
 | `src/texto.ts` | Receita → markdown em português |
 | `src/servidor.ts` | Backend (`node:http`): `/api/status`, `/api/exemplo`, `/api/analisar`, `/api/receita` + arquivos de `web/` |
@@ -120,8 +125,19 @@ confere a conta sem interpretar texto livre. Nas respostas da IA, `rep` não pod
 
 O perfil de cada peça sai da própria receita: raio = pontos ÷ 3 ÷ 2π e cada carreira anda 0,35 cm pela superfície.
 Nas peças fechadas o perfil é suavizado para imitar o enchimento. A posição de cada peça vem do texto de
-`posicao.local` ("topo", "laterais", "frente", "base", "pescoço"…), então é uma aproximação para conferir a
-receita, não um modelo fiel do boneco.
+`posicao.alturaRel` (0 = base, 1 = topo da peça de destino) e `posicao.anguloGraus` (0 = frente, 90 = à direita de
+quem olha, 180 = costas); em par, a segunda peça é espelhada. Sem esses números, usa o texto de `posicao.local`
+("topo", "laterais", "frente"…). Cada carreira pode ter `cor` (trocas de fio viram faixas na 3D) e os detalhes
+(olho de segurança, bordado, feltro, botão) aparecem como meia esfera ou disco na superfície. Peças `achatada`
+(orelha, asa) ficam finas. Continua sendo uma aproximação para conferir a receita, não um modelo fiel do boneco.
+
+## Peças achatadas e detalhes
+
+- `achatada: true`: a peça é crochetada como tubo, termina aberta, não leva enchimento e é costurada com as duas
+  camadas juntas. O diâmetro informado é a largura achatada; o cálculo usa a circunferência 2·largura (d = 2L/π)
+  e a costura pega metade dos pontos da borda.
+- `detalhes`: o que não tem receita (olhos de segurança, bordado, feltro, botão). Entram nos materiais e na montagem
+  (olhos de segurança antes de encher; o resto no fim).
 
 ## Por que não CrochetPARADE
 

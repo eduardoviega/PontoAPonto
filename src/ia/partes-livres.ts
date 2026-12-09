@@ -4,12 +4,15 @@
 
 import type { Carreira, Op, ParteLivre, Receita, Tensao } from '../tipos.ts';
 import { TENSAO_PADRAO } from '../tipos.ts';
-import { gerarEsfera, gerarFallback, gerarOval, ABERTO_PADRAO } from '../gerador.ts';
+import { gerarEsfera, gerarFallback, gerarOval, ABERTO_PADRAO, NOTA_ACHATADA } from '../gerador.ts';
+import { aplicarFaixas } from '../cores.ts';
+import { escolherTecnicas, textoDasTecnicas } from '../tecnicas.ts';
+import type { Tecnica } from '../tecnicas.ts';
 import { instrucaoDe } from '../ops.ts';
 import { validarReceita } from '../validador.ts';
 import { alvoDaParte } from '../tamanho.ts';
 import type { Resultado } from '../schema-partes.ts';
-import { ErroIA, somarUso, usoZero } from './cliente.ts';
+import { ErroIA, TEMPERATURA, somarUso, usoZero } from './cliente.ts';
 import type { ModeloIA, Uso } from './cliente.ts';
 
 export const MAX_TENTATIVAS = 3;
@@ -51,6 +54,7 @@ export const SCHEMA_RECEITA_LIVRE = {
           total: inteiro,
           alca: { const: 'tras' },
           obs: { type: 'string' },
+          cor: { type: 'string', description: 'Cor do fio a partir desta carreira; só onde a cor muda.' },
         },
       },
     },
@@ -69,7 +73,8 @@ const compacta = (cs: readonly Carreira[]): unknown =>
 export function sistemaPartesLivres(tensao: Tensao = TENSAO_PADRAO): string {
   return `Você escreve receitas de amigurumi (crochê em ponto baixo, em espiral) no formato JSON do projeto.
 
-Cada carreira é { "n", "ops", "total" } (opcionais: "alca": "tras" para trabalhar só na alça de trás; "obs": observação).
+Cada carreira é { "n", "ops", "total" } (opcionais: "alca": "tras" para trabalhar só na alça de trás; "obs": observação;
+"cor": a cor do fio a partir desta carreira, só nas carreiras em que a cor muda).
 Operações e quantos pontos cada uma CONSOME da carreira anterior e PRODUZ:
 - { "op": "anel", "pontos": k }   → consome 0, produz k (anel mágico; só na carreira 1, sozinho)
 - { "op": "correntes", "n": k }   → consome 0, produz 2k − 3 (corrente de base trabalhada dos dois lados; carreira n = 0, sozinha)
@@ -93,7 +98,7 @@ para curvar (rabo, chifre), concentre aumentos de um lado da carreira.
 Antes de responder, some carreira por carreira para conferir as contas.`;
 }
 
-export function textoPedido(parte: ParteLivre, tensao: Tensao = TENSAO_PADRAO): string {
+export function textoPedido(parte: ParteLivre, tensao: Tensao = TENSAO_PADRAO, tecnicas: readonly Tecnica[] = []): string {
   const alvo = alvoDaParte(parte, tensao.pontosPorCm);
   const base = gerarFallback(parte, tensao);
   const esfera = gerarEsfera({ diametro: 3.8 }, { tensao });
@@ -109,11 +114,20 @@ export function textoPedido(parte: ParteLivre, tensao: Tensao = TENSAO_PADRAO): 
     `Medidas (cm): ${JSON.stringify(parte.dimensoesCm)}. Forma básica mais próxima: ${parte.formaMaisProxima}.`,
     `Onde é costurada: ${parte.posicao.local || '—'}.`,
     `A peça termina ${fechada ? 'FECHADA (diminua até no máximo ' + alvo.fechamentoMaxPontos + ' pontos)' : 'ABERTA (para costurar pela abertura)'}.`,
+    ...(parte.achatada
+      ? [`Peça ACHATADA: não leva enchimento e é costurada com as duas camadas juntas. A largura achatada é ${parte.dimensoesCm.diametro ?? '?'} cm, ` +
+          'então a circunferência é o dobro dessa largura; o alvo de pontos abaixo já considera isso.']
+      : []),
+    ...(parte.faixas?.length
+      ? [`Cores ao longo da peça (0 = carreira 1, 1 = última): ${parte.faixas.map((f) => `${f.cor} a partir de ${Math.round(f.de * 100)}%`).join(', ')}. ` +
+          `Antes da primeira faixa, a cor é ${parte.cor}. Marque "cor" nas carreiras em que o fio muda.`]
+      : []),
     `Alvo de tamanho: carreira mais larga com cerca de ${Math.round(alvo.circunferenciaCm * tensao.pontosPorCm)} pontos ` +
       `e cerca de ${Math.round(alvo.superficieCm / tensao.alturaCarreiraCm)} carreiras.`,
     `Referência de TAMANHO (a forma básica mais próxima): ${JSON.stringify(compacta(base.carreiras))}`,
     'NÃO copie essa referência: a parte é livre justamente porque a forma básica não serve. Uma receita igual a ela, ' +
       'carreira por carreira, é recusada. Mude onde a peça alarga, afina, achata ou curva para seguir a descrição.',
+    ...(tecnicas.length ? ['', textoDasTecnicas(tecnicas)] : []),
   ].join('\n');
 }
 
@@ -175,6 +189,7 @@ export function lerReceitaLivre(valor: unknown): Resultado<{ carreiras: Carreira
       total: c.total,
       ...(alca ? { alca } : {}),
       ...(typeof c.obs === 'string' && c.obs.trim() ? { obs: c.obs.trim() } : {}),
+      ...(typeof c.cor === 'string' && c.cor.trim() ? { cor: c.cor.trim() } : {}),
       instrucao: base ? `faça ${(lista[0] as { n: number }).n} correntes` : instrucaoDe(lista, alca),
     });
   });
@@ -197,13 +212,17 @@ export interface ResultadoParteLivre {
   receita: Receita;
   tentativas: Tentativa[];
   uso: Uso;
+  /** Técnicas da base que foram junto no pedido (aulas 6 e 7). */
+  tecnicas: string[];
 }
 
 export async function escreverParteLivre(ia: ModeloIA, parte: ParteLivre, tensao: Tensao = TENSAO_PADRAO): Promise<ResultadoParteLivre> {
   let uso = usoZero();
   const tentativas: Tentativa[] = [];
   const sistema = sistemaPartesLivres(tensao);
-  const pedido = textoPedido(parte, tensao);
+  const tecnicas = escolherTecnicas(parte);
+  const nomesTecnicas = tecnicas.map((t) => t.nome);
+  const pedido = textoPedido(parte, tensao, tecnicas);
   let anterior: unknown;
 
   for (let numero = 1; numero <= MAX_TENTATIVAS; numero++) {
@@ -220,7 +239,9 @@ export async function escreverParteLivre(ia: ModeloIA, parte: ParteLivre, tensao
           ].join('\n');
     let valor: unknown;
     try {
-      const r = await ia.gerarJSON({ etapa: `parte livre: ${parte.id}`, sistema, texto, schema: SCHEMA_RECEITA_LIVRE });
+      const r = await ia.gerarJSON({
+        etapa: `parte livre: ${parte.id}`, sistema, texto, schema: SCHEMA_RECEITA_LIVRE, temperatura: TEMPERATURA.partesLivres,
+      });
       uso = somarUso(uso, r.uso);
       valor = r.valor;
     } catch (e) {
@@ -248,7 +269,7 @@ export async function escreverParteLivre(ia: ModeloIA, parte: ParteLivre, tensao
       );
     }
     tentativas.push({ numero, erros });
-    if (erros.length === 0) return { receita, tentativas, uso };
+    if (erros.length === 0) return { receita, tentativas, uso, tecnicas: nomesTecnicas };
     anterior = valor;
   }
 
@@ -259,7 +280,7 @@ export async function escreverParteLivre(ia: ModeloIA, parte: ParteLivre, tensao
     : (ultima?.falha ?? (ultima?.erros.length ? ultima.erros.slice(0, 2).join(' ') : 'sem resposta'));
   const receita = gerarFallback(parte, tensao);
   receita.notas.unshift(`A IA não chegou a uma receita válida em ${tentativas.length} tentativa(s) (${motivo}); usada a forma básica.`);
-  return { receita, tentativas, uso };
+  return { receita, tentativas, uso, tecnicas: nomesTecnicas };
 }
 
 /** Mesma sequência de totais por carreira que a forma básica do gerador (a IA só copiou o ponto de partida). */
@@ -277,10 +298,11 @@ function montarReceitaIA(parte: ParteLivre, carreiras: Carreira[], notas: string
     cor: parte.cor,
     quantidade: parte.quantidade,
     dimensoesCm: parte.dimensoesCm,
-    aberto: parte.aberto ?? ABERTO_PADRAO[parte.formaMaisProxima],
+    aberto: parte.achatada ? true : (parte.aberto ?? ABERTO_PADRAO[parte.formaMaisProxima]),
     tensao,
-    carreiras,
-    notas: [`Parte livre: ${parte.descricao}.`, ...notas],
+    carreiras: aplicarFaixas(carreiras, parte),
+    notas: [`Parte livre: ${parte.descricao}.`, ...(parte.achatada ? [NOTA_ACHATADA] : []), ...notas],
     pontosFinais: carreiras.at(-1)?.total ?? 0,
+    ...(parte.achatada ? { achatada: true } : {}),
   };
 }

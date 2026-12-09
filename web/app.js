@@ -9,6 +9,18 @@ const FORMAS = ['esfera', 'cilindro', 'cone', 'oval'];
 const DIMS = { esfera: ['diametro'], cilindro: ['diametro', 'altura'], cone: ['diametro', 'altura'], oval: ['comprimento', 'largura', 'altura'] };
 const NOME_DIM = { diametro: 'diâmetro', altura: 'altura', comprimento: 'comprimento', largura: 'largura' };
 const ORIGEM = { gerador: 'cálculo', ia: 'IA', fallback: 'forma básica' };
+const MATERIAIS = { 'olho-de-seguranca': 'olho de segurança', bordado: 'bordado', feltro: 'feltro', botao: 'botão' };
+
+/** "bege 0, marrom 50" ⇄ [{cor: 'bege', de: 0}, {cor: 'marrom', de: 0.5}] */
+const faixasParaTexto = (faixas) => (faixas ?? []).map((f) => `${f.cor} ${Math.round(f.de * 100)}`).join(', ');
+function textoParaFaixas(t) {
+  const faixas = t.split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
+    const m = x.match(/^(.*?)\s+(\d{1,3})\s*%?$/);
+    return m ? { cor: m[1].trim(), de: Math.min(100, Number(m[2])) / 100 } : { cor: x, de: 0 };
+  }).sort((a, b) => a.de - b.de);
+  return faixas.length ? faixas : undefined;
+}
+const pctOuVazio = (v) => (v === undefined ? '' : Math.round(v * 100));
 
 const MAX_FOTOS = 5;
 const LADO_MAX = 1600; // px: reduz cada foto no navegador antes de enviar (foto de celular pode ir direto)
@@ -109,7 +121,14 @@ $('btn-analisar').addEventListener('click', async () => {
       imagens: estado.fotos.map(({ base64, tipo }) => ({ base64, tipo })),
       alturaTotalCm: Number($('altura').value), observacao: $('observacao').value,
     });
-    $('msg-foto').textContent = `Encontrei ${r.analise.partes.length} partes` + (r.tentativas > 1 ? ` (precisei de ${r.tentativas} tentativas).` : '.');
+    const nDet = r.analise.detalhes?.length ?? 0;
+    const conf = r.conferencia?.feita
+      ? (r.conferencia.discordancias.length
+        ? ` O modelo de decisão discordou em: ${r.conferencia.discordancias.join(', ')}.`
+        : ' O modelo de decisão conferiu e concordou com todas.')
+      : r.conferencia ? ` (Conferência com o modelo de decisão indisponível: ${r.conferencia.motivo})` : '';
+    $('msg-foto').textContent = `Encontrei ${r.analise.partes.length} partes${nDet ? ` e ${nDet} detalhe(s)` : ''}` +
+      (r.tentativas > 1 ? ` (precisei de ${r.tentativas} tentativas).` : '.') + conf;
     abrirAjuste(r.analise);
   } catch (e) {
     $('msg-foto').className = 'msg erro';
@@ -175,10 +194,87 @@ function desenharPartes() {
           <option value="">— peça principal —</option>
           ${destinos.map((o) => `<option value="${esc(o.id)}"${o.id === p.posicao.presaEm ? ' selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></label>
         <label class="largo">Onde costurar<input type="text" id="local-${i}" data-campo="local" value="${esc(p.posicao.local)}"></label>
+        ${p.posicao.presaEm ? `
+        <label>Altura na peça (%)<input type="number" id="altrel-${i}" min="0" max="100" step="5" data-campo="alturaRel" value="${pctOuVazio(p.posicao.alturaRel)}" title="0 = base, 100 = topo"></label>
+        <label>Ângulo (°)<input type="number" id="ang-${i}" min="0" max="359" step="5" data-campo="anguloGraus" value="${p.posicao.anguloGraus ?? ''}" title="0 = frente, 90 = à direita de quem olha, 180 = costas"></label>` : ''}
+        <label class="largo">Trocas de cor (cor e % do começo, ex.: "bege 0, marrom 50")<input type="text" id="faixas-${i}" data-campo="faixas" value="${esc(faixasParaTexto(p.faixas))}" placeholder="uma cor só"></label>
+        <label class="check largo"><input type="checkbox" id="achatada-${i}" data-campo="achatada"${p.achatada ? ' checked' : ''}> achatada (sem enchimento, costurada com as duas camadas juntas)</label>
       </div>
+      ${conferenciaHTML(p)}
     </div>`;
   }).join('');
+  desenharDetalhes();
 }
+
+/** Segunda opinião do modelo de decisão (Gemini Decisions), quando houve. */
+function conferenciaHTML(p) {
+  const c = p.conferencia;
+  if (!c) return '';
+  const minha = p.tipo === 'livre' ? 'livre' : p.forma;
+  if (c.concorda) return `<p class="conferencia ok">Modelo de decisão concorda (${Math.round(c.probForma * 100)}% ${esc(c.forma)}).</p>`;
+  const forma = c.forma !== minha ? `acha que é ${esc(c.forma)} (${Math.round(c.probForma * 100)}%)` : `concorda com a forma`;
+  return `<p class="conferencia">Modelo de decisão ${forma}; chance de terminar aberta: ${Math.round(c.probAberta * 100)}%. Confira.</p>`;
+}
+
+function desenharDetalhes() {
+  const detalhes = estado.analise.detalhes ?? [];
+  const partes = estado.analise.partes;
+  $('detalhes').innerHTML = detalhes.map((d, i) => `
+    <div class="parte" data-d="${i}">
+      <div class="parte-cab">
+        <input type="text" id="dnome-${i}" data-campo="nome" value="${esc(d.nome)}" aria-label="Nome do detalhe">
+        <button class="secundario" data-acao="remover-detalhe" aria-label="Remover ${esc(d.nome)}">✕</button>
+      </div>
+      <div class="grade">
+        <label>Material<select id="dmat-${i}" data-campo="material">
+          ${Object.entries(MATERIAIS).map(([k, v]) => `<option value="${k}"${k === d.material ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label>Cor<input type="text" id="dcor-${i}" data-campo="cor" value="${esc(d.cor)}"></label>
+        <label>Tamanho (cm)<input type="number" id="dtam-${i}" min="0.2" step="0.1" data-campo="tamanhoCm" value="${d.tamanhoCm}"></label>
+        <label>Quantidade<input type="number" id="dqtd-${i}" min="1" max="20" step="1" data-campo="quantidade" value="${d.quantidade}"></label>
+        <label>Em qual parte<select id="dpresa-${i}" data-campo="presaEm">
+          ${partes.map((o) => `<option value="${esc(o.id)}"${o.id === d.posicao.presaEm ? ' selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></label>
+        <label>Onde<input type="text" id="dlocal-${i}" data-campo="local" value="${esc(d.posicao.local)}"></label>
+        <label>Altura na peça (%)<input type="number" id="daltrel-${i}" min="0" max="100" step="5" data-campo="alturaRel" value="${pctOuVazio(d.posicao.alturaRel)}"></label>
+        <label>Ângulo (°)<input type="number" id="dang-${i}" min="0" max="359" step="5" data-campo="anguloGraus" value="${d.posicao.anguloGraus ?? ''}"></label>
+      </div>
+    </div>`).join('') || '<p class="dica">Nenhum detalhe.</p>';
+}
+
+$('detalhes').addEventListener('change', (e) => {
+  const card = e.target.closest('[data-d]');
+  if (!card) return;
+  const d = estado.analise.detalhes[Number(card.dataset.d)];
+  const v = e.target.value;
+  switch (e.target.dataset.campo) {
+    case 'nome': case 'cor': case 'material': d[e.target.dataset.campo] = v; return;
+    case 'tamanhoCm': d.tamanhoCm = Number(v) || d.tamanhoCm; return;
+    case 'quantidade': d.quantidade = Math.max(1, Math.round(Number(v) || 1)); return;
+    case 'presaEm': d.posicao.presaEm = v; return;
+    case 'local': d.posicao.local = v; return;
+    case 'alturaRel': if (v === '') delete d.posicao.alturaRel; else d.posicao.alturaRel = Math.min(100, Math.max(0, Number(v))) / 100; return;
+    case 'anguloGraus': if (v === '') delete d.posicao.anguloGraus; else d.posicao.anguloGraus = ((Number(v) % 360) + 360) % 360; return;
+  }
+});
+
+$('detalhes').addEventListener('click', (e) => {
+  if (e.target.dataset.acao !== 'remover-detalhe') return;
+  estado.analise.detalhes.splice(Number(e.target.closest('[data-d]').dataset.d), 1);
+  desenharDetalhes();
+});
+
+$('btn-adicionar-detalhe').addEventListener('click', () => {
+  const a = estado.analise;
+  a.detalhes ??= [];
+  const ids = new Set([...a.partes.map((p) => p.id), ...a.detalhes.map((d) => d.id)]);
+  let n = 1;
+  while (ids.has(`detalhe-${n}`)) n++;
+  const alvo = a.partes.find((p) => /cabe/i.test(p.nome)) ?? a.partes.find((p) => p.posicao.presaEm === null) ?? a.partes[0];
+  a.detalhes.push({
+    id: `detalhe-${n}`, nome: 'olhos', material: 'olho-de-seguranca', cor: 'preto', quantidade: 2, tamanhoCm: 0.8,
+    posicao: { presaEm: alvo.id, local: 'frente', alturaRel: 0.55, anguloGraus: 25 },
+  });
+  desenharDetalhes();
+});
 
 $('partes').addEventListener('change', (e) => {
   const card = e.target.closest('.parte');
@@ -191,12 +287,22 @@ $('partes').addEventListener('change', (e) => {
     return;
   }
   p.confianca = 1; // o usuário conferiu
+  delete p.conferencia;
   switch (campo) {
     case 'nome': case 'cor': p[campo] = v; return;
     case 'descricao': p.descricao = v; return;
     case 'quantidade': p.quantidade = Math.max(1, Math.round(Number(v) || 1)); return;
     case 'local': p.posicao.local = v; return;
-    case 'presaEm': p.posicao.presaEm = v || null; return;
+    case 'alturaRel': if (v === '') delete p.posicao.alturaRel; else p.posicao.alturaRel = Math.min(100, Math.max(0, Number(v))) / 100; return;
+    case 'anguloGraus': if (v === '') delete p.posicao.anguloGraus; else p.posicao.anguloGraus = ((Number(v) % 360) + 360) % 360; return;
+    case 'faixas': { const f = textoParaFaixas(v); if (f) p.faixas = f; else delete p.faixas; return; }
+    case 'achatada':
+      if (e.target.checked) { p.achatada = true; p.aberto = true; } else delete p.achatada;
+      break;
+    case 'presaEm':
+      p.posicao.presaEm = v || null;
+      if (!v) { delete p.posicao.alturaRel; delete p.posicao.anguloGraus; }
+      break;
     case 'aberto': if (v === '') delete p.aberto; else p.aberto = v === 'true'; return;
     case 'tipo': {
       const forma = formaDe(p);
@@ -216,6 +322,9 @@ $('partes').addEventListener('click', (e) => {
   const i = Number(e.target.closest('.parte').dataset.i);
   const [removida] = estado.analise.partes.splice(i, 1);
   for (const p of estado.analise.partes) if (p.posicao.presaEm === removida.id) p.posicao.presaEm = removida.posicao.presaEm;
+  const novoDestino = removida.posicao.presaEm ?? estado.analise.partes[0]?.id;
+  for (const d of estado.analise.detalhes ?? []) if (d.posicao.presaEm === removida.id) d.posicao.presaEm = novoDestino;
+  if (!novoDestino) estado.analise.detalhes = [];
   desenharPartes();
 });
 
@@ -239,7 +348,9 @@ function analiseParaEnvio() {
     const dims = {};
     for (const d of DIMS[formaDe(p)]) if (p.dimensoesCm?.[d] !== undefined) dims[d] = p.dimensoesCm[d];
     p.dimensoesCm = dims;
+    if (p.posicao.presaEm === null) { delete p.posicao.alturaRel; delete p.posicao.anguloGraus; }
   }
+  if (a.detalhes && a.detalhes.length === 0) delete a.detalhes;
   return a;
 }
 
@@ -272,7 +383,8 @@ function mostrarResultado(p, fotos = []) {
     const n = r.tentativas.length;
     const situacao = r.erros.length ? '<span class="chip bad">com erros</span>' : r.origem === 'fallback' && r.tipo === 'livre' ? '<span class="chip warn">aproximada</span>' : '<span class="chip ok">válida</span>';
     const hist = n ? `<details><summary>ver</summary><ol>${r.tentativas.map((t) => `<li>${t.falha ? esc(t.falha) : t.erros.length ? esc(t.erros.join(' ')) : 'passou no validador'}</li>`).join('')}</ol></details>` : '';
-    return `<tr><td>${esc(r.nome)}</td><td>${ORIGEM[r.origem]}</td><td class="num">${n || '—'}${hist}</td><td>${situacao}</td></tr>`;
+    const tecnicas = r.tecnicas?.length ? `<div class="tecnicas">técnicas: ${r.tecnicas.map(esc).join(', ')}</div>` : '';
+    return `<tr><td>${esc(r.nome)}${tecnicas}</td><td>${ORIGEM[r.origem]}</td><td class="num">${n || '—'}${hist}</td><td>${situacao}</td></tr>`;
   }).join('');
   $('avisos-montagem').innerHTML =
     p.montagem.problemas.map((x) => `<p class="aviso problema">${esc(x)}</p>`).join('') +
@@ -380,21 +492,42 @@ function desenharCena(previa) {
   const cima = new THREE.Vector3(0, 1, 0);
   for (const peca of previa.pecas) {
     if (peca.perfil.length < 2) continue;
-    const pontos = peca.perfil.map(([r, y]) => new THREE.Vector2(Math.max(r, 0.001), y));
-    const geo = new THREE.LatheGeometry(pontos, 40);
-    const tex = textura.clone();
-    tex.needsUpdate = true;
     const maxR = Math.max(...peca.perfil.map(([r]) => r));
-    tex.repeat.set(Math.max(6, Math.round(maxR * 2 * Math.PI * 3 / 2)), peca.perfil.length);
-    const mat = new THREE.MeshStandardMaterial({ color: peca.cor, map: tex, roughness: 0.95, side: THREE.DoubleSide });
+    // Uma malha por faixa de cor (projetos antigos não têm segmentos: a peça inteira numa cor).
+    const segmentos = peca.segmentos?.length ? peca.segmentos : [{ cor: peca.cor, de: 0, ate: peca.perfil.length - 1 }];
+    const partes = segmentos.map((sg) => {
+      const pontos = peca.perfil.slice(sg.de, sg.ate + 1).map(([r, y]) => new THREE.Vector2(Math.max(r, 0.001), y));
+      const tex = textura.clone();
+      tex.needsUpdate = true;
+      tex.repeat.set(Math.max(6, Math.round(maxR * 2 * Math.PI * 3 / 2)), pontos.length);
+      return { geo: new THREE.LatheGeometry(pontos, 40), mat: new THREE.MeshStandardMaterial({ color: sg.cor, map: tex, roughness: 0.95, side: THREE.DoubleSide }) };
+    });
     for (const inst of peca.instancias) {
+      for (const { geo, mat } of partes) {
+        const malha = new THREE.Mesh(geo, mat);
+        malha.scale.set(peca.escalaXZ[0], 1, peca.escalaXZ[1]);
+        malha.quaternion.setFromUnitVectors(cima, new THREE.Vector3(...inst.eixo).normalize());
+        malha.position.set(...inst.origem);
+        grupo.add(malha);
+        malha.updateMatrixWorld();
+        caixaLimites.expandByObject(malha);
+      }
+    }
+  }
+  for (const d of previa.detalhes ?? []) {
+    // Olho: meia esfera brilhante; bordado, feltro e botão: disco fino encostado na superfície.
+    const olho = d.material === 'olho-de-seguranca';
+    const geo = olho
+      ? new THREE.SphereGeometry(d.raio, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2)
+      : new THREE.CylinderGeometry(d.raio, d.raio, d.espessura, 24);
+    const mat = new THREE.MeshStandardMaterial({ color: d.cor, roughness: olho ? 0.2 : 0.9, metalness: olho ? 0.1 : 0 });
+    for (const inst of d.instancias) {
       const malha = new THREE.Mesh(geo, mat);
-      malha.scale.set(peca.escalaXZ[0], 1, peca.escalaXZ[1]);
-      malha.quaternion.setFromUnitVectors(cima, new THREE.Vector3(...inst.eixo).normalize());
+      const eixo = new THREE.Vector3(...inst.eixo).normalize();
+      malha.quaternion.setFromUnitVectors(cima, eixo);
       malha.position.set(...inst.origem);
+      if (!olho) malha.position.addScaledVector(eixo, d.espessura / 2);
       grupo.add(malha);
-      malha.updateMatrixWorld();
-      caixaLimites.expandByObject(malha);
     }
   }
   const centro = caixaLimites.getCenter(new THREE.Vector3());

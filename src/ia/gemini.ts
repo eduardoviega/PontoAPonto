@@ -5,7 +5,7 @@
 
 import { ApiError, GoogleGenAI } from '@google/genai';
 import { ErroIA, schemaParaAPI } from './cliente.ts';
-import type { ModeloIA, PedidoJSON, RespostaJSON } from './cliente.ts';
+import type { ModeloIA, PedidoDecisao, PedidoJSON, RespostaDecisao, RespostaJSON, RespostaUmaDecisao } from './cliente.ts';
 import { abrirCota } from './cota.ts';
 import type { Cota } from './cota.ts';
 
@@ -19,8 +19,15 @@ export const MODELO_GEMINI_PADRAO = 'gemini-4-hydrogen';
 const RECUSAS = new Set(['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'IMAGE_SAFETY', 'RECITATION']);
 const espera = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/** Modelo de decisão (aula 12): responde perguntas fechadas com probabilidade, sem tokens de saída. Troque com GEMINI_MODELO_DECISAO. */
+export const MODELO_DECISAO_PADRAO = 'gemini-decision-1';
+
 /** O pedaço do SDK que usamos (permite injetar um falso nos testes). */
-export type ClienteGemini = Pick<GoogleGenAI, 'models'>;
+export type ClienteGemini = Pick<GoogleGenAI, 'models'> & Partial<Pick<GoogleGenAI, 'decisions'>>;
+
+/** Temperatura do pedido, a não ser que GEMINI_TEMPERATURA=padrao desligue. */
+const temperaturaDe = (p: PedidoJSON): { temperature?: number } =>
+  p.temperatura === undefined || process.env.GEMINI_TEMPERATURA?.trim().toLowerCase() === 'padrao' ? {} : { temperature: p.temperatura };
 
 export interface OpcoesGemini {
   apiKey?: string;
@@ -33,6 +40,8 @@ export interface OpcoesGemini {
   limiteMs?: number;
   /** Onde avisar das esperas (padrão: terminal), para nada parecer travado. */
   aviso?: (mensagem: string) => void;
+  /** Modelo de decisão (padrão: GEMINI_MODELO_DECISAO ou MODELO_DECISAO_PADRAO). */
+  modeloDecisao?: string;
 }
 
 export function criarModeloGemini(opcoes: OpcoesGemini = {}): ModeloIA {
@@ -65,6 +74,7 @@ export function criarModeloGemini(opcoes: OpcoesGemini = {}): ModeloIA {
               systemInstruction: p.sistema,
               responseMimeType: 'application/json',
               responseJsonSchema: schemaParaAPI(p.schema),
+              ...temperaturaDe(p),
               // Uma análise ou receita usa poucos milhares de tokens (com o raciocínio). Um limite menor faz um
               // eventual loop do modelo falhar em segundos, e não em minutos, e a nova tentativa vem logo.
               maxOutputTokens: 16000,
@@ -107,6 +117,50 @@ export function criarModeloGemini(opcoes: OpcoesGemini = {}): ModeloIA {
         }
       }
     },
+    decidir: (p: PedidoDecisao) => decidirComGemini(ai, opcoes.modeloDecisao ?? process.env.GEMINI_MODELO_DECISAO ?? MODELO_DECISAO_PADRAO, p, limiteMs),
+  };
+}
+
+/** Uma chamada ao Gemini Decisions: todas as perguntas avaliadas sobre a mesma entrada (fotos + texto). */
+export async function decidirComGemini(ai: ClienteGemini, modelo: string, p: PedidoDecisao, limiteMs = 120_000): Promise<RespostaDecisao> {
+  if (!ai.decisions) throw new Error('Este SDK do Gemini não tem a API de decisões (atualize o @google/genai).');
+  const entrada = [
+    ...(p.imagens ?? []).map((img) => ({ type: 'image' as const, data: img.base64, mime_type: img.tipo })),
+    { type: 'text' as const, text: p.texto },
+  ];
+  const perguntas = Object.fromEntries(
+    Object.entries(p.perguntas).map(([id, q]) => [
+      id,
+      q.tipo === 'escolha'
+        ? { type: 'choice' as const, instructions: q.instrucoes, criteria: q.opcoes }
+        : {
+            type: 'noul' as const,
+            instructions: q.instrucoes,
+            ...(q.seSim || q.seNao ? { criteria: { ...(q.seSim ? { true_description: q.seSim } : {}), ...(q.seNao ? { false_description: q.seNao } : {}) } } : {}),
+          },
+    ]),
+  );
+  let r: Awaited<ReturnType<NonNullable<ClienteGemini['decisions']>['create']>>;
+  try {
+    // A API de decisões só responde na v1beta (a versão padrão do SDK dá 404), testado em 09/12/2026.
+    r = await ai.decisions.create({ model: modelo, api_version: 'v1beta', input: entrada, questions: perguntas }, { timeout: limiteMs });
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 429 && limiteDiario(e.message)) throw new ErroLimiteDiario(modelo, e.message);
+    if (e instanceof ApiError) throw new Error(mensagemDeErro(e, modelo));
+    throw e;
+  }
+  const respostas: Record<string, RespostaUmaDecisao> = {};
+  for (const [id, a] of Object.entries(r.answers ?? {})) {
+    if (a.type === 'choice') respostas[id] = { tipo: 'escolha', escolha: a.choice, probabilidades: a.probabilities };
+    else if (a.type === 'noul') respostas[id] = { tipo: 'simnao', probSim: a.noul };
+  }
+  if (Object.keys(respostas).length === 0) {
+    const motivo = r.prompt_feedback?.block_reason ? ` (bloqueado: ${r.prompt_feedback.block_reason})` : '';
+    throw new ErroIA(p.etapa, `o modelo de decisão não respondeu${motivo}.`);
+  }
+  return {
+    respostas,
+    uso: { chamadas: 1, tokensEntrada: r.usage?.total_input_tokens ?? 0, tokensSaida: 0, porModelo: { [modelo]: 1 } },
   };
 }
 
@@ -184,6 +238,20 @@ export function criarModeloGeminiComReserva(opcoes: OpcoesReserva = {}): ModeloI
           const proximo = disponivel();
           aviso(`  Gemini: cota diária do ${m} acabou${proximo ? `; seguindo com o ${proximo}` : ''}.`);
         }
+      }
+    },
+    async decidir(p: PedidoDecisao): Promise<RespostaDecisao> {
+      // O modelo de decisão tem cota própria; não entra na reserva dos modelos generativos.
+      const modelo = opcoes.modeloDecisao ?? process.env.GEMINI_MODELO_DECISAO ?? MODELO_DECISAO_PADRAO;
+      if (cota.restantes(modelo) <= 0) throw new ErroLimiteDiario(modelo, `sem cota hoje para ${modelo}`);
+      const cli = cliente(modelos[0] ?? MODELO_GEMINI_PADRAO);
+      try {
+        const r = await cli.decidir!(p);
+        cota.registrarUso(modelo);
+        return r;
+      } catch (e) {
+        if (e instanceof ErroLimiteDiario) cota.marcarEsgotado(modelo);
+        throw e;
       }
     },
   };

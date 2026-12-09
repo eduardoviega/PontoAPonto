@@ -80,7 +80,7 @@ export function lerProjetoSalvo(nome: string, pasta: string = PASTA_PROJETOS): P
   if (!existsSync(arquivo)) return undefined;
   const salvo = JSON.parse(readFileSync(arquivo, 'utf8')) as ProjetoSalvo;
   // A prévia 3D é recalculada das receitas salvas: melhorias na prévia valem para projetos antigos, sem chamar a IA.
-  salvo.projeto.previa = montarPrevia(salvo.analise.partes, salvo.projeto.receitas);
+  salvo.projeto.previa = montarPrevia(salvo.analise.partes, salvo.projeto.receitas, salvo.analise.detalhes ?? []);
   return salvo;
 }
 
