@@ -3,3 +3,7 @@ resultados/
 fotos/*
 !fotos/LEIAME.md
 .env
+
+# Capturas soltas na raiz (prints para conversa, não fazem parte do projeto)
+/*.png
+/*.jpg
