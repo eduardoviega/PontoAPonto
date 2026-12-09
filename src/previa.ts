@@ -327,9 +327,15 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
     const raio = det.tamanhoCm / 2;
     const espessura = det.material === 'olho-de-seguranca' ? raio : ESPESSURA[det.material];
     const instancias: InstanciaPrevia[] = [];
-    for (let k = 0; k < det.quantidade; k++) {
-      const { superficie, d } = encaixe(det.posicao, k, det.quantidade, destino, mDestino, base, false);
-      instancias.push({ origem: arred(superficie), eixo: arred(d) });
+    // Destino repetido (ex.: um bordado em cada um dos 2 globos oculares): reparte os detalhes entre as cópias.
+    const copias = destino.instancias.length;
+    const repartir = copias > 1 && det.quantidade % copias === 0;
+    const porCopia = repartir ? det.quantidade / copias : det.quantidade;
+    for (const b of repartir ? destino.instancias : [base]) {
+      for (let k = 0; k < porCopia; k++) {
+        const { superficie, d } = encaixe(det.posicao, k, porCopia, destino, mDestino, b, false);
+        instancias.push({ origem: arred(superficie), eixo: arred(d) });
+      }
     }
     detalhesPrevia.push({ id: det.id, nome: det.nome, material: det.material, cor: corParaHex(det.cor), raio, espessura, instancias });
   }

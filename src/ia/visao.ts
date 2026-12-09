@@ -43,9 +43,10 @@ Para cada parte:
     Para a peça principal use 0 e 0.
 - achatada: true para peças finas, sem enchimento, costuradas com as duas camadas juntas (orelha achatada, asa, aba,
   nadadeira). Nesse caso as medidas são da peça achatada: o diâmetro é a largura de lado a lado.
-- faixas: trocas de cor ao longo da peça, do começo (anel mágico, normalmente embaixo ou na ponta) ao fim.
-  dePct = onde a cor começa (0 a 100). Ex.: cabeça com a metade de baixo bege e a de cima marrom →
-  [{"cor": "bege", "dePct": 0}, {"cor": "marrom", "dePct": 50}]. Peça de uma cor só → [].
+- faixas: trocas de cor ao longo da peça, DE BAIXO PARA CIMA como na foto (0 = ponto mais baixo da peça,
+  100 = mais alto). dePct = altura onde a cor começa. Ex.: cabeça com a metade de baixo bege e a de cima marrom →
+  [{"cor": "bege", "dePct": 0}, {"cor": "marrom", "dePct": 50}]; corpo com short verde embaixo e o resto rosa →
+  [{"cor": "verde", "dePct": 0}, {"cor": "rosa", "dePct": 30}]. Peça de uma cor só → [].
 - final: "aberto" para partes costuradas pela abertura (braços, pernas, orelhas, focinho), "fechado" para peças
   fechadas e cheias, "padrao" para usar o padrão da forma (esfera e oval fechados, cilindro e cone abertos).
 - cor: nome simples em português ("marrom", "bege", "rosa claro").

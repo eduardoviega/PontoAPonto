@@ -197,7 +197,7 @@ function desenharPartes() {
         ${p.posicao.presaEm ? `
         <label>Altura na peça (%)<input type="number" id="altrel-${i}" min="0" max="100" step="5" data-campo="alturaRel" value="${pctOuVazio(p.posicao.alturaRel)}" title="0 = base, 100 = topo"></label>
         <label>Ângulo (°)<input type="number" id="ang-${i}" min="0" max="359" step="5" data-campo="anguloGraus" value="${p.posicao.anguloGraus ?? ''}" title="0 = frente, 90 = à direita de quem olha, 180 = costas"></label>` : ''}
-        <label class="largo">Trocas de cor (cor e % do começo, ex.: "bege 0, marrom 50")<input type="text" id="faixas-${i}" data-campo="faixas" value="${esc(faixasParaTexto(p.faixas))}" placeholder="uma cor só"></label>
+        <label class="largo">Trocas de cor, de baixo para cima (cor e %, ex.: "verde 0, rosa 30")<input type="text" id="faixas-${i}" data-campo="faixas" value="${esc(faixasParaTexto(p.faixas))}" placeholder="uma cor só"></label>
         <label class="check largo"><input type="checkbox" id="achatada-${i}" data-campo="achatada"${p.achatada ? ' checked' : ''}> achatada (sem enchimento, costurada com as duas camadas juntas)</label>
       </div>
       ${conferenciaHTML(p)}

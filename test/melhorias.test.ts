@@ -351,3 +351,32 @@ test('prévia: perto de 100% a peça vai para cima mesmo na ponta de um cone; pa
   const raioPerna = Math.max(...p.pecas.find((x) => x.parteId === 'perna')!.perfil.map(([r]) => r));
   assert.ok(Math.abs(inst('perna', 0)[0] - inst('perna', 1)[0]) >= 2 * raioPerna, 'pernas lado a lado, sem se sobrepor');
 });
+
+test('faixas são medidas de baixo para cima: no corpo que começa pela ponta de cima, a 1ª faixa fica no fim da receita', () => {
+  const corpo: PartePrimitiva = {
+    id: 'corpo', nome: 'corpo', tipo: 'primitiva', forma: 'cone', cor: 'rosa', quantidade: 1, dimensoesCm: { diametro: 8, altura: 12 },
+    posicao: { presaEm: null, local: '' }, confianca: 1, aberto: true, faixas: [{ cor: 'verde', de: 0 }, { cor: 'rosa', de: 0.3 }],
+  };
+  const r = gerarParte(corpo);
+  const cores = coresDasCarreiras(r);
+  assert.equal(cores[0], 'rosa', 'a ponta (em cima) é rosa');
+  assert.equal(cores.at(-1), 'verde', 'a base larga (embaixo) é verde');
+  const previa = montarPrevia([corpo], [r]);
+  assert.equal(previa.pecas[0]!.instancias[0]!.eixo[1], -1, 'a prévia também põe a ponta em cima');
+});
+
+test('detalhe em peça repetida: um em cada cópia', () => {
+  const corpo: PartePrimitiva = {
+    id: 'corpo', nome: 'corpo', tipo: 'primitiva', forma: 'esfera', cor: 'laranja', quantidade: 1, dimensoesCm: { diametro: 6 },
+    posicao: { presaEm: null, local: '' }, confianca: 1,
+  };
+  const globo: PartePrimitiva = {
+    id: 'globo', nome: 'globo', tipo: 'primitiva', forma: 'esfera', cor: 'branco', quantidade: 2, dimensoesCm: { diametro: 2 },
+    posicao: { presaEm: 'corpo', local: '', alturaRel: 0.8, anguloGraus: 30 }, confianca: 1,
+  };
+  const pupila: Detalhe = { id: 'pupila', nome: 'pupila', material: 'bordado', cor: 'preto', quantidade: 2, tamanhoCm: 0.5, posicao: { presaEm: 'globo', local: 'frente', alturaRel: 0.5, anguloGraus: 0 } };
+  const partes = [corpo, globo];
+  const p = montarPrevia(partes, partes.map((x) => gerarParte(x)), [pupila]);
+  const [a, b] = p.detalhes[0]!.instancias.map((i) => i.origem);
+  assert.ok(a![0] * b![0] < 0, 'uma pupila em cada globo');
+});

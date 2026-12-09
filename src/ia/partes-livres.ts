@@ -119,8 +119,9 @@ export function textoPedido(parte: ParteLivre, tensao: Tensao = TENSAO_PADRAO, t
           'então a circunferência é o dobro dessa largura; o alvo de pontos abaixo já considera isso.']
       : []),
     ...(parte.faixas?.length
-      ? [`Cores ao longo da peça (0 = carreira 1, 1 = última): ${parte.faixas.map((f) => `${f.cor} a partir de ${Math.round(f.de * 100)}%`).join(', ')}. ` +
-          `Antes da primeira faixa, a cor é ${parte.cor}. Marque "cor" nas carreiras em que o fio muda.`]
+      ? [`Cores de baixo para cima, com o boneco em pé (0% = ponto mais baixo da peça): ${parte.faixas.map((f) => `${f.cor} a partir de ${Math.round(f.de * 100)}%`).join(', ')}. ` +
+          `Antes da primeira faixa, a cor é ${parte.cor}. Se a sua carreira 1 ficar em cima (ex.: peça que começa pela ponta de cima), ` +
+          `as cores aparecem na ordem inversa. Marque "cor" nas carreiras em que o fio muda.`]
       : []),
     `Alvo de tamanho: carreira mais larga com cerca de ${Math.round(alvo.circunferenciaCm * tensao.pontosPorCm)} pontos ` +
       `e cerca de ${Math.round(alvo.superficieCm / tensao.alturaCarreiraCm)} carreiras.`,
