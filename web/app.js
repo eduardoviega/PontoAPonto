@@ -38,7 +38,7 @@ function textoParaCamadas(t) {
 
 const MAX_FOTOS = 5;
 const LADO_MAX = 1600; // px: reduz cada foto no navegador antes de enviar (foto de celular pode ir direto)
-const estado = { iaDisponivel: false, fotos: [], analise: null, projeto: null };
+const estado = { iaDisponivel: false, fotos: [], urlsFotos: [], analise: null, projeto: null, revisao: null };
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -169,6 +169,7 @@ $('btn-exemplo').addEventListener('click', async () => {
 function abrirAjuste(analise) {
   estado.analise = structuredClone(analise);
   estado.bruta = undefined;
+  estado.urlsFotos = [];
   $('altura-total').value = analise.alturaTotalCm;
   $('etapa-ajuste').hidden = false;
   desenharPartes();
@@ -372,7 +373,7 @@ $('btn-adicionar').addEventListener('click', () => {
 /** Limpa dimensões que não pertencem à forma atual (o validador recusa campos a mais). */
 function analiseParaEnvio() {
   const a = structuredClone(estado.analise);
-  a.alturaTotalCm = Number($('altura-total').value);
+  a.alturaTotalCm = Number($('altura-total').value) || estado.analise.alturaTotalCm;
   for (const p of a.partes) {
     const dims = {};
     for (const d of DIMS[formaDe(p)]) if (p.dimensoesCm?.[d] !== undefined) dims[d] = p.dimensoesCm[d];
@@ -391,7 +392,8 @@ $('btn-gerar').addEventListener('click', async () => {
   try {
     estado.projeto = await api('/api/receita', { analise: analiseParaEnvio(), usarIA: $('usar-ia').checked, bruta: estado.bruta });
     $('msg-ajuste').innerHTML = '';
-    mostrarResultado(estado.projeto, estado.fotos.map((f) => f.url));
+    // Projeto salvo (sem fotos enviadas nesta sessão): mantém as fotos da pasta, para comparar e revisar de novo.
+    mostrarResultado(estado.projeto, estado.fotos.length ? estado.fotos.map((f) => f.url) : estado.urlsFotos);
   } catch (e) {
     $('msg-ajuste').innerHTML = `<li>${esc(e.message)}</li>` + (e.detalhes ?? []).map((d) => `<li>${esc(d)}</li>`).join('');
   } finally {
@@ -405,6 +407,13 @@ $('btn-gerar').addEventListener('click', async () => {
 
 function mostrarResultado(p, fotos = []) {
   $('etapa-resultado').hidden = false;
+  estado.urlsFotos = fotos;
+  estado.revisao = null;
+  $('lista-revisao').innerHTML = '';
+  $('msg-revisao').textContent = '';
+  $('btn-aplicar-revisao').hidden = true;
+  $('btn-revisar').disabled = !estado.iaDisponivel || fotos.length === 0;
+  if (!estado.iaDisponivel) $('msg-revisao').textContent = 'Precisa da IA configurada no servidor.';
   $('titulo-resultado').textContent = `Receita · ${p.titulo}`;
   $('fotos-resultado').innerHTML = fotos.map((u, i) =>
     `<li><a href="${esc(u)}" target="_blank" rel="noopener" title="Abrir a foto ${i + 1} em tamanho real"><img src="${esc(u)}" alt="Foto ${i + 1} do boneco"></a></li>`).join('');
@@ -541,7 +550,7 @@ function desenharCena(previa) {
     new ResizeObserver(redimensionar).observe(caixa);
     redimensionar();
     renderer.setAnimationLoop(() => { controles.update(); renderer.render(scene, camera); });
-    cena3d = { camera, controles, grupo, textura: texturaPontos() };
+    cena3d = { camera, controles, grupo, textura: texturaPontos(), renderer, scene };
   }
   const { camera, controles, grupo, textura } = cena3d;
   grupo.clear();
@@ -692,6 +701,102 @@ document.querySelector('.vistas').addEventListener('click', (e) => {
   } else mudarVista(v);
 });
 
+// ---------------------------------------------------------------------------
+// Revisão visual: fotos + vistas do 3D → diferenças com correções (melhoria 2 do diagnóstico)
+// ---------------------------------------------------------------------------
+
+/** Fotografa a prévia nas vistas frente, lado e costas (fundo claro, sem destaque) e volta a câmera. */
+function capturarVistas() {
+  const { renderer, scene, camera, controles } = cena3d;
+  destacar(null);
+  const pos = camera.position.clone(), alvo = controles.target.clone(), fundo = scene.background;
+  scene.background = new THREE.Color(0xf3efe6);
+  const vistas = ['frente', 'lado', 'costas'].map((vista) => {
+    mudarVista(vista);
+    camera.lookAt(controles.target);
+    renderer.render(scene, camera);
+    const url = renderer.domElement.toDataURL('image/jpeg', 0.85);
+    return { vista, base64: url.slice(url.indexOf(',') + 1), tipo: 'image/jpeg' };
+  });
+  scene.background = fundo;
+  camera.position.copy(pos);
+  controles.target.copy(alvo);
+  return vistas;
+}
+
+/** Fotos do boneco em base64: as enviadas nesta sessão ou, num projeto salvo, as da pasta fotos/. */
+async function fotosParaRevisao() {
+  if (estado.fotos.length) return estado.fotos.map(({ base64, tipo }) => ({ base64, tipo }));
+  const fotos = [];
+  for (const u of estado.urlsFotos.slice(0, MAX_FOTOS)) {
+    const { base64, tipo } = await reduzir(await (await fetch(u)).blob());
+    fotos.push({ base64, tipo });
+  }
+  return fotos;
+}
+
+function desenharRevisao(r) {
+  const n = r.diferencas.reduce((s, d) => s + d.correcoes.length, 0);
+  $('msg-revisao').textContent = r.diferencas.length || r.outras.length
+    ? `${r.diferencas.length} diferença(s), ${n} correção(ões) possíveis.` : 'A IA não viu diferenças importantes entre as fotos e o 3D.';
+  $('lista-revisao').innerHTML = r.diferencas.map((d, i) => `
+    <div class="dif" data-alvo="${esc(d.alvo)}">
+      <b>${esc(d.nome)}</b><span>${esc(d.problema)}</span>
+      ${d.correcoes.map((c, j) => `<label><input type="checkbox" data-dif="${i}" data-cor="${j}" checked> ${esc(c.descricao)}</label>`).join('')}
+      ${d.recusadas.map((x) => `<div class="recusada">sugestão recusada pelo validador: ${esc(x)}</div>`).join('')}
+    </div>`).join('') +
+    r.outras.map((o) => `<div class="dif"><b>Outro</b><span>${esc(o)}</span></div>`).join('');
+  $('btn-aplicar-revisao').hidden = n === 0;
+}
+
+$('btn-revisar').addEventListener('click', async () => {
+  const b = $('btn-revisar');
+  ocupado(b, true);
+  $('msg-revisao').textContent = 'Fotografando o 3D e comparando com as fotos…';
+  $('lista-revisao').innerHTML = '';
+  $('btn-aplicar-revisao').hidden = true;
+  try {
+    const fotos = await fotosParaRevisao();
+    if (!fotos.length) throw new Error('Este boneco não tem fotos para comparar.');
+    estado.revisao = await api('/api/revisar', { analise: analiseParaEnvio(), fotos, vistas: capturarVistas() });
+    desenharRevisao(estado.revisao);
+  } catch (e) {
+    $('msg-revisao').textContent = e.message;
+  } finally {
+    ocupado(b, false);
+  }
+});
+
+// Clicar numa diferença destaca o elemento no 3D.
+$('lista-revisao').addEventListener('click', (e) => {
+  if (e.target.matches('input')) return;
+  const alvo = e.target.closest('[data-alvo]')?.dataset.alvo;
+  if (alvo) destacar(alvo);
+});
+
+function escreverCaminho(obj, caminho, valor) {
+  const chaves = caminho.split('.');
+  let o = obj;
+  for (const k of chaves.slice(0, -1)) o = o[k] ??= {};
+  o[chaves.at(-1)] = valor;
+}
+
+$('btn-aplicar-revisao').addEventListener('click', () => {
+  const r = estado.revisao;
+  if (!r) return;
+  for (const caixa of $('lista-revisao').querySelectorAll('input[type=checkbox]:checked')) {
+    const d = r.diferencas[Number(caixa.dataset.dif)];
+    const c = d.correcoes[Number(caixa.dataset.cor)];
+    const alvo = (d.categoria === 'parte' ? estado.analise.partes : estado.analise.detalhes ?? []).find((x) => x.id === d.alvo);
+    if (alvo) escreverCaminho(alvo, c.caminho, c.valor);
+  }
+  // Mostra as mudanças na tela de ajuste e gera a receita de novo (a resposta crua da visão continua a mesma).
+  if (!$('altura-total').value) $('altura-total').value = estado.analise.alturaTotalCm;
+  $('etapa-ajuste').hidden = false;
+  desenharPartes();
+  $('btn-gerar').click();
+});
+
 // ?demo abre direto com o urso de exemplo e a receita gerada (útil na apresentação).
 // ---------------------------------------------------------------------------
 // Resultados salvos
@@ -700,6 +805,7 @@ document.querySelector('.vistas').addEventListener('click', (e) => {
 async function carregarSalvos() {
   let lista = [];
   try { lista = await api('/api/salvos'); } catch { return; }
+  estado.salvos = lista;
   $('salvos').hidden = lista.length === 0;
   $('lista-salvos').innerHTML = lista.map((b) => {
     const capa = b.fotos[0] ? `<img src="${esc(b.fotos[0])}" alt="" loading="lazy">` : '<span>exemplo sem foto</span>';
@@ -730,6 +836,7 @@ $('lista-salvos').addEventListener('click', async (e) => {
       mostrarResultado(s.projeto, s.fotos.map((f) => `/fotos/${f.split('/').map(encodeURIComponent).join('/')}`));
     } else {
       abrirAjuste(await api(`/api/salvos/${encodeURIComponent(ajustar)}/analise`));
+      estado.urlsFotos = estado.salvos?.find((b) => b.nome === ajustar)?.fotos ?? [];
     }
   } catch (erro) {
     alert(erro.message);

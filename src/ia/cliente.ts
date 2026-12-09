@@ -31,7 +31,7 @@ export interface PedidoJSON {
 }
 
 /** Temperatura de cada etapa. GEMINI_TEMPERATURA=padrao no .env desliga (usa o padrão do modelo). */
-export const TEMPERATURA = { visao: 0.2, partesLivres: 0.7, montagem: 0.3 } as const;
+export const TEMPERATURA = { visao: 0.2, partesLivres: 0.7, montagem: 0.3, revisao: 0.2 } as const;
 
 // ---------------------------------------------------------------------------
 // Decisões tipadas (aula 12: Jev / Gemini Decisions)

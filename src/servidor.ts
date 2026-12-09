@@ -7,6 +7,7 @@
 //   GET  /api/salvos      → bonecos com análise e/ou projeto salvos (seção "Resultados salvos")
 //   GET  /api/salvos/<nome>          → projeto salvo (receitas, validação, prévia 3D), sem chamar a IA
 //   GET  /api/salvos/<nome>/analise  → só a análise (para ajustar e gerar de novo)
+//   POST /api/revisar                → revisão visual: fotos + vistas do 3D → diferenças com correções
 //   GET  /fotos/<arquivo>            → fotos de teste (só imagens da pasta fotos/)
 //   POST /api/analisar    → { imagens: [{ base64, tipo }] (1 a 5), alturaTotalCm, observacao? } → resultado da visão
 //   POST /api/receita     → { analise, usarIA } → projeto completo (receitas, relatório, montagem, prévia, markdown)
@@ -25,6 +26,7 @@ import type { Imagem, ModeloIA, TipoImagem } from './ia/cliente.ts';
 import { gerarProjeto } from './pipeline.ts';
 import { ehPrincipal } from './principal.ts';
 import { PASTA_FOTOS, fotosDoBoneco, lerAnalise, lerProjetoSalvo, listarAnalises } from './projetos.ts';
+import { VISTAS_REVISAO, revisarPrevia, type VistaRevisao } from './ia/revisao.ts';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = join(RAIZ, 'web');
@@ -166,6 +168,27 @@ export function criarServidor(ia: ModeloIA | undefined) {
         const usarIA = c.usarIA !== false && !!ia;
         const projeto = await gerarProjeto(v.valor, { ...(usarIA && ia ? { ia } : {}), ...(c.bruta ? { bruta: c.bruta } : {}) });
         return responder(res, 200, { ...projeto, usouIA: usarIA });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/revisar') {
+        if (!ia) throw new ErroHTTP(503, 'A revisão visual precisa da IA (preencha GEMINI_API_KEY no .env e reinicie).');
+        const c = await lerJSON(req);
+        const v = validarAnalise(c.analise);
+        if (!v.ok) throw new ErroHTTP(422, 'As partes têm problemas. Corrija e tente de novo.', v.erros);
+        const fotos = lerImagens({ imagens: c.fotos });
+        const brutas = Array.isArray(c.vistas) ? c.vistas : [];
+        if (brutas.length === 0 || brutas.length > VISTAS_REVISAO.length) throw new ErroHTTP(400, 'Envie de 1 a 3 vistas da prévia 3D.');
+        const vistas = brutas.map((b: unknown) => {
+          const x = b as { vista?: unknown; base64?: unknown; tipo?: unknown };
+          if (!VISTAS_REVISAO.includes(x.vista as VistaRevisao) || typeof x.base64 !== 'string' || !TIPOS_IMAGEM.includes(x.tipo as TipoImagem)) {
+            throw new ErroHTTP(400, 'Vista da prévia inválida.');
+          }
+          return { vista: x.vista as VistaRevisao, imagem: { base64: x.base64, tipo: x.tipo as TipoImagem } };
+        });
+        try {
+          return responder(res, 200, await revisarPrevia(ia, { fotos, vistas, analise: v.valor }));
+        } catch (e) {
+          throw new ErroHTTP(502, e instanceof Error ? `A revisão falhou: ${e.message.split('\n')[0]}` : 'A revisão falhou.');
+        }
       }
       if (req.method === 'GET' && url.pathname === '/api/salvos') return responder(res, 200, listarSalvos());
       const salvo = req.method === 'GET' ? url.pathname.match(/^\/api\/salvos\/([a-z0-9-]+)(\/analise)?$/) : null;

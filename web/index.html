@@ -122,6 +122,15 @@
           <tbody id="tabela-diagnostico"></tbody>
         </table></div>
       </details>
+      <section class="diagnostico revisao" id="bloco-revisao" aria-labelledby="titulo-revisao">
+        <h3 id="titulo-revisao">Revisão visual</h3>
+        <p class="dica">A IA compara as fotos com o 3D (frente, lado e costas) e aponta o que está diferente, com a correção de cada campo.
+          Nada muda sozinho: marque o que aplicar e a receita é gerada de novo. Gasta 1 chamada à IA.</p>
+        <button id="btn-revisar">Revisar com a IA</button>
+        <p class="msg" id="msg-revisao" role="status"></p>
+        <div id="lista-revisao"></div>
+        <button id="btn-aplicar-revisao" hidden>Aplicar marcadas e gerar de novo</button>
+      </section>
       <article class="receita" id="receita"></article>
     </section>
   </main>

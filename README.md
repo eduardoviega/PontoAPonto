@@ -151,6 +151,16 @@ conversão → conferência → receita → 3D e classifica os alertas em **leit
 (o formato não tem como dizer), **cálculo** (a receita não bate com a medida) e **posição** (suposição do encaixe).
 Na interface fica abaixo da prévia: clicar numa linha destaca o elemento no 3D; há vistas de frente, lado, costas e cima.
 
+## Revisão visual e acerto de contas
+
+- **Revisão visual** (`src/ia/revisao.ts`, `POST /api/revisar`): a interface fotografa o 3D de frente, de lado e de costas
+  e manda junto com as fotos do boneco. A IA aponta as diferenças por elemento, cada uma com correções de campo
+  (quantidade, forma, medidas, posição, direção; formato, cor e giro dos detalhes). O código converte, testa cada
+  correção sozinha com o validador e só oferece as válidas; a pessoa marca o que aplicar. 1 chamada por revisão.
+- **Acerto de contas** (`src/contas.ts`): antes de validar a receita de uma parte livre, o código refaz os totais a partir
+  das instruções e acerta diferenças pequenas (até 20% da carreira) com pb soltos. Só erro de desenho volta para a IA.
+- **Conferência da quantidade:** o modelo de decisão também responde quantas peças iguais existem.
+
 ## Por que não CrochetPARADE
 
 Avaliado em 03/12/2026: é uma aplicação **só de navegador** (JS + WebAssembly + Pyodide), sem CLI nem pacote npm,
