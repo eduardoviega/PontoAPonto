@@ -42,7 +42,7 @@ test('diagnóstico: o que falta vira alerta; o que o código deduziu vira info',
   assert.deepEqual(alertas('olhos'), [], 'cor composta foi separada em camadas');
   assert.match(infos('olhos'), /separado em fundo preto \+ branco/);
   assert.match(infos('sobrancelha'), /formato "v" deduzido/);
-  assert.ok(alertas('sobrancelha').includes('leitura'), '5,5 cm numa esfera de 12 cm');
+  assert.deepEqual(alertas('sobrancelha'), [], 'V de 5,5 cm é comprido de propósito: só círculo grande é suspeito');
   assert.ok(alertas('boca').includes('leitura'), 'a visão disse círculo para uma boca');
   assert.deepEqual(alertas('corpo'), []);
 

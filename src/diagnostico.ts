@@ -206,7 +206,7 @@ function diagnosticarParte(p: Parte, projeto: Projeto, bruta: Obj | undefined, p
       const temDirecao = p.posicao.direcao !== undefined && p.posicao.direcao !== 'superficie';
       if (temDirecao) {
         direcao += ` · direção pedida: ${p.posicao.direcao}`;
-      } else if (aberta && naoPende && (p.posicao.alturaRel ?? 0.5) <= 0.35) {
+      } else if (aberta && !p.achatada && naoPende && (p.posicao.alturaRel ?? 0.5) <= 0.35) {
         add('previa', 'leitura', 'alerta',
           `peça aberta presa embaixo (${pct(p.posicao.alturaRel ?? 0.5)}) sem direção: sai perpendicular à superfície e não pende. ` +
           `Se na foto ela pende ou sobe, falta a "direcao" (a visão não deu; dá para escolher na tela de ajuste).`);
@@ -255,7 +255,8 @@ function diagnosticarDetalhe(d: Detalhe, projeto: Projeto, bruta: Obj | undefine
   if (destino) {
     const dd = dimensoesDeCalculo(destino);
     const tamanhoDestino = Math.max(dd.diametro ?? 0, dd.largura ?? 0, dd.comprimento ?? 0);
-    if (tamanhoDestino > 0 && d.tamanhoCm > tamanhoDestino * 0.45) {
+    // Só para círculo: linha, arco, V e oval podem ser compridos (sobrancelha de lado a lado, mancha da barriga).
+    if (tamanhoDestino > 0 && c.forma === 'circulo' && d.tamanhoCm > tamanhoDestino * 0.45) {
       add('visao', 'leitura', 'alerta', `${cm(d.tamanhoCm)} numa peça de ${cm(tamanhoDestino)}: grande demais para um disco (talvez a medida seja o comprimento de uma linha).`);
     }
   }
