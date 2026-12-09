@@ -348,5 +348,6 @@ test('prévia: perto de 100% a peça vai para cima mesmo na ponta de um cone; pa
   const inst = (id: string, k = 0) => p.pecas.find((x) => x.parteId === id)!.instancias[k]!.origem;
   const c = inst('cabeca');
   assert.ok(c[1] > Math.abs(c[2]), `cabeça mais para cima que para a frente: ${c}`);
-  assert.ok(Math.abs(inst('perna', 0)[0] - inst('perna', 1)[0]) >= 1.5, 'pernas separadas');
+  const raioPerna = Math.max(...p.pecas.find((x) => x.parteId === 'perna')!.perfil.map(([r]) => r));
+  assert.ok(Math.abs(inst('perna', 0)[0] - inst('perna', 1)[0]) >= 2 * raioPerna, 'pernas lado a lado, sem se sobrepor');
 });

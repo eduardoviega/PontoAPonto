@@ -224,15 +224,15 @@ function encaixe(
   if (pos.alturaRel !== undefined && emPe && !umPorDestino) {
     const sobe = base.eixo[1] > 0;
     const y = (sobe ? pos.alturaRel : 1 - pos.alturaRel) * mDestino.altura;
-    const perfil = noPerfil(destino.perfil, y);
-    const { dr, dy } = perfil;
-    // Par perto de um polo estreito (pernas sob um corpo fechado): afasta o bastante para não se sobreporem.
-    const r = quantidade > 1 ? Math.max(perfil.r, raioPeca * 1.1) : perfil.r;
+    const { r, dr, dy } = noPerfil(destino.perfil, y);
     const a = (anguloDaInstancia(pos.anguloGraus ?? 0, k, quantidade) * Math.PI) / 180;
     // 0° = frente (+z), 90° = à direita de quem olha (+x).
     const horizontal: Vec3 = [Math.sin(a), 0, Math.cos(a)];
     const [sx, sz] = destino.escalaXZ;
-    const superficie = somar(somar(base.origem, escalar(base.eixo, y)), [horizontal[0] * r * sx, 0, horizontal[2] * r * sz]);
+    let dx = horizontal[0] * r * sx;
+    // Par perto de um polo estreito (pernas sob um corpo fechado): afasta para os lados o bastante para não se sobreporem.
+    if (quantidade > 1 && Math.abs(dx) < raioPeca * 1.1) dx = Math.sign(horizontal[0] || 1) * raioPeca * 1.1;
+    const superficie = somar(somar(base.origem, escalar(base.eixo, y)), [dx, 0, horizontal[2] * r * sz]);
     // Normal do sólido de revolução: (dy, −dr) no plano (raio, eixo).
     const n = Math.hypot(dr, dy) || 1;
     const normal = unit(somar(escalar(horizontal, dy / n), escalar(base.eixo, -dr / n)));
