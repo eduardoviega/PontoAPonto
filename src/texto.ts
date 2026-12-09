@@ -15,6 +15,7 @@ const NOME_DIMENSAO: Record<keyof Dimensoes, string> = {
   altura: 'altura',
   comprimento: 'comprimento',
   largura: 'largura',
+  perfil: 'diâmetros de baixo para cima',
 };
 
 const fmt = (x: number): string => x.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
@@ -22,7 +23,10 @@ const fmt = (x: number): string => x.toLocaleString('pt-BR', { maximumFractionDi
 function linhaDimensoes(d: Dimensoes): string {
   return (Object.keys(NOME_DIMENSAO) as (keyof Dimensoes)[])
     .filter((k) => d[k] !== undefined)
-    .map((k) => `${NOME_DIMENSAO[k]} ${fmt(d[k] as number)} cm`)
+    .map((k) => {
+      const v = d[k];
+      return Array.isArray(v) ? `${NOME_DIMENSAO[k]} ${v.map(fmt).join(' / ')} cm` : `${NOME_DIMENSAO[k]} ${fmt(v as number)} cm`;
+    })
     .join(', ');
 }
 

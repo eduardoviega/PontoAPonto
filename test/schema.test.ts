@@ -62,5 +62,6 @@ test('JSON Schema exige as mesmas dimensões que o validador', () => {
     cilindro: ['diametro', 'altura'],
     cone: ['diametro', 'altura'],
     oval: ['comprimento', 'largura', 'altura'],
+    perfil: ['altura', 'perfil'],
   });
 });

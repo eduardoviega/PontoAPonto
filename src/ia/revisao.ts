@@ -20,6 +20,7 @@ const CAMPOS_PARTE = {
   alturaMm: { caminho: 'dimensoesCm.altura', tipo: 'mm' },
   comprimentoMm: { caminho: 'dimensoesCm.comprimento', tipo: 'mm' },
   larguraMm: { caminho: 'dimensoesCm.largura', tipo: 'mm' },
+  perfilMm: { caminho: 'dimensoesCm.perfil', tipo: 'lista' },
   alturaPct: { caminho: 'posicao.alturaRel', tipo: 'pct' },
   anguloGraus: { caminho: 'posicao.anguloGraus', tipo: 'angulo' },
   direcao: { caminho: 'posicao.direcao', tipo: 'texto' },
@@ -39,13 +40,13 @@ const CAMPOS_DETALHE = {
   anguloGraus: { caminho: 'posicao.anguloGraus', tipo: 'angulo' },
 } as const;
 
-type TipoValor = 'inteiro' | 'texto' | 'mm' | 'pct' | 'angulo' | 'giro' | 'simnao';
+type TipoValor = 'inteiro' | 'texto' | 'mm' | 'pct' | 'angulo' | 'giro' | 'simnao' | 'lista';
 const CAMPOS_IA = [...new Set([...Object.keys(CAMPOS_PARTE), ...Object.keys(CAMPOS_DETALHE)])];
 
 /** Uma correção já convertida para a análise: `caminho` como "posicao.alturaRel", valor em cm/fração. */
 export interface Correcao {
   caminho: string;
-  valor: string | number | boolean;
+  valor: string | number | boolean | number[];
   /** Como mostrar na tela ("altura na peça: 30% → 15%"). */
   descricao: string;
 }
@@ -95,7 +96,7 @@ export const SCHEMA_REVISAO_IA = {
               additionalProperties: false,
               properties: {
                 campo: { type: 'string', enum: CAMPOS_IA },
-                texto: { type: 'string', description: 'Valor de campos de texto (forma, cor, direcao, material, aberto/achatada: "sim" ou "nao"); senão "".' },
+                texto: { type: 'string', description: 'Valor de campos de texto (forma, cor, direcao, material, aberto/achatada: "sim" ou "nao"; perfilMm: diâmetros em mm separados por ";"); senão "".' },
                 numero: { type: 'integer', description: 'Valor de campos numéricos (mm, %, graus, quantidade); senão 0.' },
               },
             },
@@ -124,6 +125,8 @@ export const SISTEMA_REVISAO = [
   `- direcao (para onde aponta a ponta solta): ${DIRECOES.join(', ')}.`,
   `- forma de parte: ${FORMAS.join(', ')}. forma de detalhe: ${FORMAS_DETALHE.join(', ')}. material: ${MATERIAIS_DETALHE.join(', ')}.`,
   '- medidas em milímetros inteiros (campos terminados em Mm); rotacaoGraus de −180 a 180, anti-horário visto de frente.',
+  '- forma "perfil" = silhueta medida: se a parte na foto é um ovo em pé, gota, pera ou sino e o 3D está errado por isso,',
+  '  corrija forma = "perfil" E perfilMm = 5 a 8 diâmetros em mm de baixo para cima (0 na ponta onde fecha), mais alturaMm.',
   'Use os ids exatamente como na análise. No máximo 8 diferenças, as mais importantes primeiro. Se 3D e foto batem, diferencas = [].',
 ].join('\n');
 
@@ -144,9 +147,14 @@ export function escreverCaminho(obj: Record<string, unknown>, caminho: string, v
   o[chaves.at(-1)!] = valor;
 }
 
-function converterValor(tipo: TipoValor, texto: string, numero: number): string | number | boolean | undefined {
+function converterValor(tipo: TipoValor, texto: string, numero: number): string | number | boolean | number[] | undefined {
   const t = texto.trim().toLowerCase();
   switch (tipo) {
+    case 'lista': {
+      // Silhueta do perfil: diâmetros em mm no texto, separados por ";" → cm.
+      const xs = t.split(/[;,\s]+/).filter(Boolean).map(Number);
+      return xs.length >= 3 && xs.every((x) => Number.isFinite(x) && x >= 0) ? xs.map((x) => Math.round(x) / 10) : undefined;
+    }
     case 'texto': return t || undefined;
     case 'simnao': return t === 'sim' ? true : t === 'nao' || t === 'não' ? false : undefined;
     case 'inteiro': return Number.isInteger(numero) && numero >= 1 && numero <= 20 ? numero : undefined;
@@ -159,6 +167,7 @@ function converterValor(tipo: TipoValor, texto: string, numero: number): string 
 
 const mostrar = (v: unknown, tipo: TipoValor): string => {
   if (v === undefined) return '—';
+  if (Array.isArray(v)) return `${v.map((x) => String(x).replace('.', ',')).join(' / ')} cm`;
   if (tipo === 'mm') return `${String(v).replace('.', ',')} cm`;
   if (tipo === 'pct') return `${Math.round((v as number) * 100)}%`;
   if (tipo === 'angulo' || tipo === 'giro') return `${v}°`;
@@ -169,7 +178,7 @@ const mostrar = (v: unknown, tipo: TipoValor): string => {
 const NOME_CAMPO: Record<string, string> = {
   quantidade: 'quantidade', forma: 'forma', cor: 'cor', material: 'material', diametroMm: 'diâmetro', alturaMm: 'altura',
   comprimentoMm: 'comprimento', larguraMm: 'largura', tamanhoMm: 'tamanho', alturaPct: 'altura na peça',
-  anguloGraus: 'ângulo', direcao: 'direção', aberto: 'termina aberta', achatada: 'achatada', rotacaoGraus: 'rotação',
+  anguloGraus: 'ângulo', direcao: 'direção', perfilMm: 'silhueta (diâmetros de baixo para cima)', aberto: 'termina aberta', achatada: 'achatada', rotacaoGraus: 'rotação',
 };
 
 /**
@@ -193,6 +202,7 @@ export function converterRevisao(valor: unknown, analise: AnalisePartes): Omit<R
     const campos: Record<string, { caminho: string; tipo: TipoValor }> = categoria === 'parte' ? CAMPOS_PARTE : CAMPOS_DETALHE;
     const correcoes: Correcao[] = [];
     const recusadas: string[] = [];
+    const candidatas: (Correcao & { nome: string; tipo: TipoValor })[] = [];
     for (const c of Array.isArray(d.correcoes) ? d.correcoes : []) {
       if (!ehObj(c) || typeof c.campo !== 'string') continue;
       const def = campos[c.campo];
@@ -203,14 +213,25 @@ export function converterRevisao(valor: unknown, analise: AnalisePartes): Omit<R
       const v = converterValor(def.tipo, typeof c.texto === 'string' ? c.texto : '', typeof c.numero === 'number' ? c.numero : NaN);
       if (v === undefined) { recusadas.push(`${nome}: valor inválido.`); continue; }
       const antes = lerCaminho(alvo, caminho);
-      if (antes === v) continue;
-      // Testa a correção sozinha numa cópia.
+      if (JSON.stringify(antes) === JSON.stringify(v)) continue;
+      candidatas.push({ caminho, valor: v, descricao: `${nome}: ${mostrar(antes, def.tipo)} → ${mostrar(v, def.tipo)}`, nome, tipo: def.tipo });
+    }
+    // Aplica numa cópia e valida. Primeiro todas juntas (forma "perfil" só vale junto com a silhueta);
+    // se o conjunto falhar, testa uma a uma e recusa só as que quebram a análise.
+    const testar = (lista: typeof candidatas): ReturnType<typeof validarAnalise> => {
       const copia = structuredClone(analise);
       const alvoCopia = (categoria === 'parte' ? copia.partes[iParte] : copia.detalhes![iDet]) as unknown as Record<string, unknown>;
-      escreverCaminho(alvoCopia, caminho, v);
-      const ok = validarAnalise(copia);
-      if (!ok.ok) { recusadas.push(`${nome} = ${mostrar(v, def.tipo)}: ${ok.erros[0]}`); continue; }
-      correcoes.push({ caminho, valor: v, descricao: `${nome}: ${mostrar(antes, def.tipo)} → ${mostrar(v, def.tipo)}` });
+      for (const c of lista) escreverCaminho(alvoCopia, c.caminho, c.valor);
+      return validarAnalise(copia);
+    };
+    const tirar = ({ nome: _n, tipo: _t, ...c }: (typeof candidatas)[number]): Correcao => c;
+    if (candidatas.length && testar(candidatas).ok) correcoes.push(...candidatas.map(tirar));
+    else {
+      for (const c of candidatas) {
+        const ok = testar([c]);
+        if (ok.ok) correcoes.push(tirar(c));
+        else recusadas.push(`${c.nome} = ${mostrar(c.valor, c.tipo)}: ${ok.erros[0]}`);
+      }
     }
     diferencas.push({
       alvo: d.alvo, categoria, nome: alvo.nome,

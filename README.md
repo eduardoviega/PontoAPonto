@@ -161,6 +161,14 @@ Na interface fica abaixo da prévia: clicar numa linha destaca o elemento no 3D;
   das instruções e acerta diferenças pequenas (até 20% da carreira) com pb soltos. Só erro de desenho volta para a IA.
 - **Conferência da quantidade:** o modelo de decisão também responde quantas peças iguais existem.
 
+## Forma "perfil"
+
+Corpos que não são bola, tubo, cone ou oval (ovo em pé, gota, pera, sino) são lidos como **silhueta**: a altura e
+de 5 a 8 diâmetros medidos de baixo para cima (`dimensoesCm.perfil`, 0 na ponta onde fecha). O gerador suaviza a
+silhueta, percorre-a pela superfície e dá a cada carreira os pontos da volta naquele ponto; depois empilha as
+carreiras e tira algumas se a peça passar da altura pedida. Na tela de ajuste a silhueta é um campo de texto
+("4; 6; 6,4; 5,6; 4; 1,5; 0").
+
 ## Por que não CrochetPARADE
 
 Avaliado em 03/12/2026: é uma aplicação **só de navegador** (JS + WebAssembly + Pyodide), sem CLI nem pacote npm,

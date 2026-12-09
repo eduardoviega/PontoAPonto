@@ -21,17 +21,26 @@ Recebe fotos de um boneco e o decompõe em partes que serão crochetadas separad
 
 Para cada parte:
 - tipo "primitiva" quando a parte é bem descrita por uma forma básica:
-  esfera, cilindro, cone ou oval. Cada forma exige TODAS estas medidas em dimensoesMm:
+  esfera, cilindro, cone, oval ou perfil. Cada forma exige TODAS estas medidas em dimensoesMm:
     esfera   → diametro
     cilindro → diametro e altura
     cone     → diametro (da base) e altura
     oval     → comprimento, largura e altura (as TRÊS; comprimento ≥ largura; altura é a espessura de baixo a cima)
+    perfil   → altura e perfil (a silhueta: diâmetros de baixo para cima)
+  Use "perfil" para peças redondas em volta cuja largura muda ao longo da altura de um jeito que bola, tubo, cone e
+  oval não descrevem: ovo em pé, gota, pera, sino, barril, corpo mais largo embaixo. Prefira "perfil" para a peça
+  principal (corpo, cabeça) sempre que ela não for claramente uma bola ou um tubo reto.
+  perfil = de 5 a 8 diâmetros em mm, medidos na silhueta da foto em alturas igualmente espaçadas, da base (primeiro)
+  ao topo (último). Use 0 na ponta onde a peça fecha arredondada (topo de uma gota → último 0); um primeiro valor
+  maior que 0 é um fundo plano desse diâmetro. Ex.: corpo em pera de 70 mm, fundo plano →
+  {"altura": 70, "perfil": [40, 60, 64, 56, 40, 15, 0]}.
 - tipo "livre" quando nenhuma forma básica serve (orelha achatada, focinho em feijão, rabo curvo, asa, pata com dedos).
   Escreva em "descricao" o formato com detalhes úteis para crochetar e escolha "formaMaisProxima"
   (com as medidas que essa forma exige), usada se a receita da parte livre falhar.
 - dimensoesMm: medidas em MILÍMETROS, números inteiros (ex.: 38), proporcionais à altura total pedida
   (meça pela foto, comparando com a altura do boneco). Preencha sempre as quatro (diametro, altura, comprimento,
-  largura) e use 0 nas que a forma não usa. Ex.: oval → {"diametro": 0, "altura": 45, "comprimento": 70, "largura": 55}.
+  largura) e use 0 nas que a forma não usa; perfil = [] quando a forma não é "perfil".
+  Ex.: oval → {"diametro": 0, "altura": 45, "comprimento": 70, "largura": 55, "perfil": []}.
 - quantidade: partes repetidas (2 orelhas, 4 patas) viram UMA parte com quantidade > 1.
 - presaEm: id da parte onde esta é costurada ("" só para a peça principal, normalmente o corpo ou a cabeça);
   local: onde costurar, em português, usando palavras como "topo", "base", "laterais", "frente", "esquerda", "direita".
@@ -45,8 +54,12 @@ Para cada parte:
   "cima" (orelha em pé, topete, rabo levantado), "fora" (para o lado, na horizontal: braço aberto),
   "frente" (focinho, bico), "tras" (rabo esticado para trás), "superficie" (sai reta da superfície; use na dúvida).
   Peça principal → "superficie".
-- achatada: true para peças finas, sem enchimento, costuradas com as duas camadas juntas (orelha achatada, asa, aba,
-  nadadeira). Nesse caso as medidas são da peça achatada: o diâmetro é a largura de lado a lado.
+- achatada: true para peças finas, sem enchimento, feitas em volta e achatadas, com as duas camadas da borda
+  costuradas juntas (orelha achatada, asa, aba, nadadeira, pena). Nesse caso as medidas são da peça achatada como
+  aparece na foto: a largura de lado a lado vai no diâmetro (ou no comprimento, se a forma for oval; ou nos diâmetros
+  do perfil) e a altura é da borda costurada até a ponta.
+  Aplique plano (barriga, mancha, máscara costurada por cima) NÃO é achatada: é uma peça aberta e rasa, com
+  altura pequena (a espessura do aplique, 3 a 8 mm) e final "aberto".
 - faixas: trocas de cor ao longo da peça, DE BAIXO PARA CIMA como na foto (0 = ponto mais baixo da peça,
   100 = mais alto). dePct = altura onde a cor começa. Ex.: cabeça com a metade de baixo bege e a de cima marrom →
   [{"cor": "bege", "dePct": 0}, {"cor": "marrom", "dePct": 50}]; corpo com short verde embaixo e o resto rosa →
@@ -109,15 +122,19 @@ export const SCHEMA_VISAO_IA = {
             type: 'object',
             additionalProperties: false,
             // As quatro são obrigatórias (0 = não se aplica): com campos opcionais o modelo esquecia a altura do oval.
-            required: ['diametro', 'altura', 'comprimento', 'largura'],
+            required: ['diametro', 'altura', 'comprimento', 'largura', 'perfil'],
             description:
               'Em mm, inteiros; 0 nas medidas que a forma não usa. esfera → diametro; cilindro e cone → diametro e altura; ' +
-              'oval → comprimento, largura e altura.',
+              'oval → comprimento, largura e altura; perfil → altura e perfil.',
             properties: {
               diametro: mm('Esfera, cilindro e cone (no cone, diâmetro da base).'),
               altura: mm('Obrigatória para cilindro, cone e oval.'),
               comprimento: mm('Só no oval (maior medida horizontal).'),
               largura: mm('Só no oval (≤ comprimento).'),
+              perfil: {
+                type: 'array', items: { type: 'integer' },
+                description: 'Só no perfil: 5 a 8 diâmetros em mm, de baixo para cima, em alturas igualmente espaçadas; [] nas outras formas.',
+              },
             },
           },
           presaEm: { type: 'string', description: 'id da parte onde é costurada; "" para a peça principal.' },
@@ -248,16 +265,23 @@ export function converterRespostaVisao(valor: unknown, alturaTotalCm: number): u
       const dimensoesCm = ehObj(dimensoesMm)
         ? Object.fromEntries(
             Object.entries(dimensoesMm)
-              .filter(([, v]) => v !== 0) // 0 = a forma não usa esta medida
-              .map(([k, v]) => [k, typeof v === 'number' ? umaCasa(v / 10) : v]),
+              // 0 (ou [] no perfil) = a forma não usa esta medida; o perfil só vale na forma "perfil".
+              .filter(([k, v]) => v !== 0 && !(Array.isArray(v) && (v.length === 0 || forma !== 'perfil')) && !(k === 'perfil' && forma !== 'perfil'))
+              .map(([k, v]) => [k, typeof v === 'number' ? umaCasa(v / 10) : Array.isArray(v) ? v.map((x) => (typeof x === 'number' ? umaCasa(x / 10) : x)) : v]),
           )
         : dimensoesMm;
+      // "Achatada" rasa demais é aplique (barriga, mancha): peça aberta e plana, não tubo achatado.
+      const larguraMax = ehObj(dimensoesCm)
+        ? Math.max(0, ...Object.entries(dimensoesCm).filter(([k]) => k !== 'altura').flatMap(([, v]) => (Array.isArray(v) ? v : [v])).filter((v): v is number => typeof v === 'number'))
+        : 0;
+      const altura = ehObj(dimensoesCm) && typeof dimensoesCm.altura === 'number' ? dimensoesCm.altura : undefined;
+      const aplique = achatada === true && altura !== undefined && larguraMax > 0 && altura < larguraMax * 0.25;
       return {
         ...resto,
         tipo,
         ...(tipo === 'livre' ? { formaMaisProxima: forma, descricao } : { forma }),
         // Peça achatada termina sempre aberta: as duas camadas da borda são costuradas juntas.
-        ...(achatada === true ? { achatada: true, aberto: true } : final === 'aberto' ? { aberto: true } : final === 'fechado' ? { aberto: false } : {}),
+        ...(aplique ? { aberto: true } : achatada === true ? { achatada: true, aberto: true } : final === 'aberto' ? { aberto: true } : final === 'fechado' ? { aberto: false } : {}),
         ...(faixasDe(faixas, resto.cor) ? { faixas: faixasDe(faixas, resto.cor) } : {}),
         dimensoesCm,
         posicao: posicaoDe(presaEm, local, alturaPct, anguloGraus, direcao),

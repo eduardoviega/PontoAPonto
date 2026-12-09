@@ -31,6 +31,7 @@ export const ABERTO_PADRAO: Readonly<Record<Forma, boolean>> = {
   cilindro: true,
   cone: true,
   oval: false,
+  perfil: false,
 };
 
 /** Monta carreiras conferindo a conta a cada passo (falha cedo se o gerador errar). */
@@ -107,7 +108,9 @@ const pontosDaCircunferencia = (diametroCm: number, t: Tensao): number => multip
 function exigir(forma: Forma, d: Dimensoes): Required<Pick<Dimensoes, 'diametro' | 'altura' | 'comprimento' | 'largura'>> {
   for (const k of DIMENSOES_POR_FORMA[forma]) {
     const v = d[k];
-    if (typeof v !== 'number' || !(v > 0)) throw new Error(`${forma} precisa de dimensoesCm.${k} > 0`);
+    if (k === 'perfil') {
+      if (!perfilValido(v)) throw new Error(`${forma} precisa de dimensoesCm.perfil com 3 a 10 diâmetros (algum > 0)`);
+    } else if (typeof v !== 'number' || !(v > 0)) throw new Error(`${forma} precisa de dimensoesCm.${k} > 0`);
   }
   return { diametro: d.diametro ?? 0, altura: d.altura ?? 0, comprimento: d.comprimento ?? 0, largura: d.largura ?? 0 };
 }
@@ -278,6 +281,126 @@ export function gerarOval(dim: Dimensoes, opcoes: OpcoesGerador = {}): PecaGerad
 }
 
 // ---------------------------------------------------------------------------
+// Perfil: a silhueta (diâmetro por altura) vira carreiras. Sem IA: cada carreira tem os pontos da volta da peça
+// no ponto da silhueta onde ela cai, medindo ao longo da superfície (o crochê sobe pela lateral, não na vertical).
+// ---------------------------------------------------------------------------
+export const perfilValido = (v: unknown): v is number[] =>
+  Array.isArray(v) && v.length >= 3 && v.length <= 10 && v.every((x) => typeof x === 'number' && x >= 0 && x <= 200) && v.some((x) => x > 0);
+
+/**
+ * Linha da silhueta em (raio, altura), do centro do fundo até o centro do topo (ou até a borda, se aberta).
+ * As medidas são poucas (3 a 10): entre elas a silhueta é uma curva suave (Catmull-Rom), e onde a peça fecha
+ * (diâmetro 0 na ponta) vira uma calota arredondada, como numa bola. Com retas, a peça ficava com pontas de
+ * diamante e mais alta que o pedido.
+ */
+export function contornoDoPerfil(altura: number, diametros: readonly number[], aberto: boolean): [number, number][] {
+  const n = diametros.length;
+  const r = diametros.map((d) => d / 2);
+  const y = (i: number): number => (altura * i) / (n - 1);
+  const PASSOS = 8;
+  const pts: [number, number][] = [[0, 0]];
+  for (let i = 0; i < n - 1; i++) {
+    const capaBaixo = i === 0 && r[0] === 0;
+    const capaCima = i === n - 2 && r[n - 1] === 0;
+    for (let j = i === 0 ? 0 : 1; j <= PASSOS; j++) {
+      const t = j / PASSOS;
+      let raio: number;
+      if (capaBaixo) raio = r[1]! * Math.sqrt(Math.max(0, 1 - (1 - t) ** 2));
+      else if (capaCima) raio = r[i]! * Math.sqrt(Math.max(0, 1 - t ** 2));
+      else {
+        const p0 = r[Math.max(0, i - 1)]!, p1 = r[i]!, p2 = r[i + 1]!, p3 = r[Math.min(n - 1, i + 2)]!;
+        raio = 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3);
+      }
+      pts.push([Math.max(0, raio), y(i) + t * (y(i + 1) - y(i))]);
+    }
+  }
+  if (!aberto && (r.at(-1) ?? 0) > 0) pts.push([0, altura]);
+  return pts;
+}
+
+const comprimentoDe = (pts: readonly [number, number][]): number =>
+  pts.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - pts[i]![0], p[1] - pts[i]![1]), 0);
+
+/** Comprimento da silhueta ao longo da superfície (o que as carreiras percorrem). */
+export const superficieDoPerfil = (altura: number, diametros: readonly number[], aberto: boolean): number =>
+  comprimentoDe(contornoDoPerfil(altura, diametros, aberto));
+
+/** Raio da silhueta depois de percorrer `s` cm pela superfície. */
+function raioNoComprimento(pts: readonly [number, number][], s: number): number {
+  let resto = s;
+  for (let i = 1; i < pts.length; i++) {
+    const [r0, y0] = pts[i - 1]!;
+    const [r1, y1] = pts[i]!;
+    const seg = Math.hypot(r1 - r0, y1 - y0);
+    if (resto <= seg || i === pts.length - 1) return seg === 0 ? r1 : r0 + (r1 - r0) * Math.min(1, resto / seg);
+    resto -= seg;
+  }
+  return pts.at(-1)![0];
+}
+
+/** Altura que as carreiras empilhadas dão: cada carreira mede h pela superfície; o que não vai para o lado sobe. */
+function alturaEmpilhada(carreiras: readonly Carreira[], t: Tensao): number {
+  const h = t.alturaCarreiraCm;
+  let y = 0;
+  let r0 = 0;
+  for (const c of carreiras) {
+    const r = c.total / t.pontosPorCm / (2 * Math.PI);
+    y += Math.sqrt(Math.max(h * h - (r - r0) ** 2, (0.15 * h) ** 2));
+    r0 = r;
+  }
+  return y;
+}
+
+export function gerarPerfil(dim: Dimensoes, opcoes: OpcoesGerador = {}): PecaGerada {
+  const t = opcoes.tensao ?? TENSAO_PADRAO;
+  const aberto = opcoes.aberto ?? ABERTO_PADRAO.perfil;
+  const { altura } = exigir('perfil', dim);
+  const diametros = dim.perfil!;
+  const pts = contornoDoPerfil(altura, diametros, aberto);
+  const L = comprimentoDe(pts);
+  const pontosEm = (s: number): number => Math.max(6, Math.round(2 * Math.PI * raioNoComprimento(pts, s) * t.pontosPorCm));
+
+  const construir = (T: number): Construtor => {
+    const b = new Construtor();
+    b.adicionar([{ op: 'anel', pontos: 6 }]);
+    for (let k = 2; k <= T; k++) {
+      // Pontos no fim da carreira k; a mudança por carreira fica entre a metade e o dobro (limite do ponto baixo).
+      const alvo = Math.min(2 * b.total, Math.max(Math.ceil(b.total / 2), pontosEm((k * L) / T)));
+      const mudanca = alvo - b.total;
+      const alternar = k % 2 === 0;
+      if (mudanca > 0) b.adicionar(distribuir(b.total, mudanca, 'aum', alternar));
+      else if (mudanca < 0) b.adicionar(distribuir(b.total, -mudanca, 'dim', alternar));
+      else b.retas(1);
+    }
+    if (!aberto) b.fecharPorDiminuicao();
+    return b;
+  };
+
+  // O mínimo de 6 pontos nas pontas e o arredondamento deixam a peça mais alta que a silhueta: o código empilha
+  // as carreiras, confere a altura e tira carreiras até caber (no máximo 4 ajustes).
+  let T = Math.max(3, Math.round(L / t.alturaCarreiraCm));
+  let b = construir(T);
+  for (let i = 0; i < 4; i++) {
+    const real = alturaEmpilhada(b.carreiras, t);
+    if (real <= altura * 1.05 || T <= 3) break;
+    T = Math.max(3, Math.round(T * (altura / real)));
+    b = construir(T);
+  }
+
+  const notas: string[] = [];
+  if (aberto) {
+    notas.push(notaArremateAberto(b.total));
+  } else {
+    const maior = Math.max(...b.carreiras.map((c) => c.total));
+    const inicioDim = b.carreiras.find((c) => c.total === maior)!.n;
+    const nota = notaEnchimento(b, inicioDim);
+    if (nota) notas.push(nota);
+    notas.push(notaFechar(b.total));
+  }
+  return { carreiras: b.carreiras, notas, aberto };
+}
+
+// ---------------------------------------------------------------------------
 // Entradas de alto nível
 // ---------------------------------------------------------------------------
 const GERADORES: Readonly<Record<Forma, (d: Dimensoes, o?: OpcoesGerador) => PecaGerada>> = {
@@ -285,6 +408,7 @@ const GERADORES: Readonly<Record<Forma, (d: Dimensoes, o?: OpcoesGerador) => Pec
   cilindro: gerarCilindro,
   cone: gerarCone,
   oval: gerarOval,
+  perfil: gerarPerfil,
 };
 
 export function gerarForma(forma: Forma, dim: Dimensoes, opcoes: OpcoesGerador = {}): PecaGerada {
@@ -292,13 +416,29 @@ export function gerarForma(forma: Forma, dim: Dimensoes, opcoes: OpcoesGerador =
 }
 
 /**
- * Medidas usadas no cálculo. Numa peça achatada o "diâmetro" é a largura de lado a lado da peça achatada,
- * que é metade da circunferência: o diâmetro de cálculo (o da peça em volta) é 2 × largura ÷ π.
+ * Medidas usadas no cálculo. Numa peça achatada as medidas são as da peça já achatada, como aparece na foto:
+ * a largura de lado a lado é metade da circunferência da peça em volta.
+ * - esfera, cilindro, cone: "diâmetro" = largura achatada → diâmetro de cálculo = 2 × largura ÷ π;
+ * - perfil: o mesmo para cada diâmetro da silhueta;
+ * - oval: "comprimento" = largura achatada; o oval em volta mantém a proporção comprimento:largura e encolhe até
+ *   ter 2 × comprimento de circunferência. (Antes o oval achatado ficava com a volta inteira do comprimento pedido
+ *   e saía quase o dobro da largura: topete e cauda do Red com 6 cm para 3,5 pedidos.)
  */
 export function dimensoesDeCalculo(parte: Pick<Parte, 'dimensoesCm' | 'achatada'>): Dimensoes {
   const d = parte.dimensoesCm;
-  if (!parte.achatada || d.diametro === undefined) return d;
-  return { ...d, diametro: Math.round(((2 * d.diametro) / Math.PI) * 100) / 100 };
+  if (!parte.achatada) return d;
+  const r2 = (x: number): number => Math.round(x * 100) / 100;
+  const emVolta = (largura: number): number => r2((2 * largura) / Math.PI);
+  const saida: Dimensoes = { ...d };
+  if (d.diametro !== undefined) saida.diametro = emVolta(d.diametro);
+  if (d.perfil) saida.perfil = d.perfil.map(emVolta);
+  if (d.comprimento !== undefined && d.largura !== undefined && d.comprimento > 0) {
+    const C = d.comprimento, L = Math.min(d.largura, d.comprimento);
+    const k = (2 * C) / (2 * (C - L) + Math.PI * L); // volta do oval (2·reto + π·largura) = 2 × largura achatada
+    saida.comprimento = r2(C * k);
+    saida.largura = r2(L * k);
+  }
+  return saida;
 }
 
 export const NOTA_ACHATADA = 'Peça achatada: não encha. Achate com a abertura reta e costure as duas camadas da borda juntas.';

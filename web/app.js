@@ -5,9 +5,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const $ = (id) => document.getElementById(id);
-const FORMAS = ['esfera', 'cilindro', 'cone', 'oval'];
-const DIMS = { esfera: ['diametro'], cilindro: ['diametro', 'altura'], cone: ['diametro', 'altura'], oval: ['comprimento', 'largura', 'altura'] };
-const NOME_DIM = { diametro: 'diâmetro', altura: 'altura', comprimento: 'comprimento', largura: 'largura' };
+const FORMAS = ['esfera', 'cilindro', 'cone', 'oval', 'perfil'];
+const DIMS = { esfera: ['diametro'], cilindro: ['diametro', 'altura'], cone: ['diametro', 'altura'], oval: ['comprimento', 'largura', 'altura'], perfil: ['altura', 'perfil'] };
+const NOME_DIM = { diametro: 'diâmetro', altura: 'altura', comprimento: 'comprimento', largura: 'largura', perfil: 'diâmetros de baixo para cima' };
+const fmtNum = (x) => String(x).replace('.', ',');
 const ORIGEM = { gerador: 'cálculo', ia: 'IA', fallback: 'forma básica' };
 const MATERIAIS = { 'olho-de-seguranca': 'olho de segurança', bordado: 'bordado', feltro: 'feltro', botao: 'botão' };
 
@@ -200,7 +201,9 @@ function desenharPartes() {
         <label>${p.tipo === 'livre' ? 'Forma mais próxima' : 'Forma'}<select id="forma-${i}" data-campo="forma">
           ${FORMAS.map((f) => `<option${f === forma ? ' selected' : ''}>${f}</option>`).join('')}</select></label>
         ${p.tipo === 'livre' ? `<label class="largo">Descrição do formato<input type="text" id="desc-${i}" data-campo="descricao" value="${esc(p.descricao ?? '')}"></label>` : ''}
-        ${DIMS[forma].map((d) => `<label>${NOME_DIM[d]} (cm)<input type="number" id="${d}-${i}" min="0.3" step="0.1" data-dim="${d}" value="${p.dimensoesCm?.[d] ?? ''}"></label>`).join('')}
+        ${DIMS[forma].map((d) => d === 'perfil'
+          ? `<label class="largo">${NOME_DIM[d]} (cm; 0 onde fecha)<input type="text" id="${d}-${i}" data-dim="${d}" value="${esc((p.dimensoesCm?.perfil ?? []).map(fmtNum).join('; '))}" placeholder="ex.: 4; 6; 6,4; 5,6; 4; 1,5; 0" title="Silhueta: diâmetro em alturas igualmente espaçadas, da base ao topo"></label>`
+          : `<label>${NOME_DIM[d]} (cm)<input type="number" id="${d}-${i}" min="0.3" step="0.1" data-dim="${d}" value="${p.dimensoesCm?.[d] ?? ''}"></label>`).join('')}
         <label>Cor<input type="text" id="cor-${i}" data-campo="cor" value="${esc(p.cor)}"></label>
         <label>Quantidade<input type="number" id="qtd-${i}" min="1" max="20" step="1" data-campo="quantidade" value="${p.quantidade}"></label>
         <label>Final<select id="aberto-${i}" data-campo="aberto">
@@ -311,6 +314,11 @@ $('partes').addEventListener('change', (e) => {
   const p = estado.analise.partes[Number(card.dataset.i)];
   const v = e.target.value;
   const campo = e.target.dataset.campo;
+  if (e.target.dataset.dim === 'perfil') {
+    const lista = v.split(/[;\s]+/).map((x) => x.trim().replace(',', '.')).filter(Boolean).map(Number).filter((x) => Number.isFinite(x) && x >= 0);
+    p.dimensoesCm.perfil = lista.length ? lista : undefined;
+    return;
+  }
   if (e.target.dataset.dim) {
     p.dimensoesCm[e.target.dataset.dim] = v === '' ? undefined : Number(v);
     return;
@@ -340,9 +348,18 @@ $('partes').addEventListener('change', (e) => {
       else { p.tipo = 'primitiva'; p.forma = forma; delete p.formaMaisProxima; delete p.descricao; }
       break;
     }
-    case 'forma':
+    case 'forma': {
       if (p.tipo === 'livre') p.formaMaisProxima = v; else p.forma = v;
+      // Perfil novo: começa de uma bola com as medidas que já havia, para a pessoa só ajustar a silhueta.
+      const dm = p.dimensoesCm;
+      if (v === 'perfil' && !dm.perfil) {
+        const larg = dm.diametro ?? dm.comprimento ?? dm.largura ?? 3;
+        dm.altura ??= larg;
+        const r1 = (x) => Math.round(x * 10) / 10;
+        dm.perfil = [0, r1(larg * 0.85), larg, r1(larg * 0.85), 0];
+      }
       break;
+    }
   }
   desenharPartes();
 });

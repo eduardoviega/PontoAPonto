@@ -5,7 +5,7 @@
 // As mensagens são em português e dizem a faixa aceitável, porque voltam para a IA no loop de correção.
 
 import type { Forma, Parte, Receita } from './tipos.ts';
-import { ABERTO_PADRAO, dimensoesDeCalculo } from './gerador.ts';
+import { ABERTO_PADRAO, dimensoesDeCalculo, superficieDoPerfil } from './gerador.ts';
 import { estimarMedidas } from './medidas.ts';
 
 export interface OpcoesTamanho {
@@ -39,7 +39,8 @@ export function alvoDaParte(parte: Parte, pontosPorCm: number): AlvoTamanho {
   const forma = formaDe(parte);
   // A esfera do gerador é sempre fechada.
   const aberto = forma === 'esfera' ? false : parte.achatada ? true : (parte.aberto ?? ABERTO_PADRAO[forma]);
-  const { diametro = 0, altura = 0, comprimento = 0, largura = 0 } = dimensoesDeCalculo(parte);
+  const calc = dimensoesDeCalculo(parte);
+  const { diametro = 0, altura = 0, comprimento = 0, largura = 0 } = calc;
   const fundo = diametro / 2; // raio do disco do fundo/tampa
   switch (forma) {
     case 'esfera':
@@ -56,6 +57,14 @@ export function alvoDaParte(parte: Parte, pontosPorCm: number): AlvoTamanho {
         superficieCm: Math.hypot(altura, fundo) + (aberto ? 0 : fundo),
         fechamentoMaxPontos: FECHAMENTO_MAX_PONTOS,
       };
+    case 'perfil': {
+      const perfil = calc.perfil ?? [];
+      return {
+        forma, aberto, circunferenciaCm: Math.PI * Math.max(0, ...perfil),
+        superficieCm: superficieDoPerfil(altura, perfil, aberto),
+        fechamentoMaxPontos: FECHAMENTO_MAX_PONTOS,
+      };
+    }
     case 'oval': {
       const reto = Math.max(0, comprimento - largura);
       return {

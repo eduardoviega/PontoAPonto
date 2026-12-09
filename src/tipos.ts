@@ -1,8 +1,8 @@
 // Tipos centrais do projeto.
 // Tudo o que a IA produz (partes) e tudo o que o gerador produz (receitas) passa por aqui.
 
-export type Forma = 'esfera' | 'cilindro' | 'cone' | 'oval';
-export const FORMAS: readonly Forma[] = ['esfera', 'cilindro', 'cone', 'oval'];
+export type Forma = 'esfera' | 'cilindro' | 'cone' | 'oval' | 'perfil';
+export const FORMAS: readonly Forma[] = ['esfera', 'cilindro', 'cone', 'oval', 'perfil'];
 
 /** Dimensões obrigatórias de cada forma (em cm). */
 export const DIMENSOES_POR_FORMA: Readonly<Record<Forma, readonly (keyof Dimensoes)[]>> = {
@@ -10,6 +10,8 @@ export const DIMENSOES_POR_FORMA: Readonly<Record<Forma, readonly (keyof Dimenso
   cilindro: ['diametro', 'altura'],
   cone: ['diametro', 'altura'], // diâmetro da base
   oval: ['comprimento', 'largura', 'altura'],
+  // Silhueta livre (ovo, gota, pera, sino): diâmetros medidos de baixo para cima em alturas igualmente espaçadas.
+  perfil: ['altura', 'perfil'],
 };
 
 /** Tensão do ponto: quantos pontos cabem em 1 cm e quanto mede a altura de 1 carreira. */
@@ -24,6 +26,11 @@ export interface Dimensoes {
   altura?: number;
   comprimento?: number;
   largura?: number;
+  /**
+   * Só na forma "perfil": diâmetros (cm) de baixo para cima, em 3 a 10 alturas igualmente espaçadas de 0 a `altura`.
+   * 0 nas pontas = a peça fecha ali; o primeiro valor > 0 = fundo plano desse diâmetro.
+   */
+  perfil?: number[];
 }
 
 export interface Posicao {

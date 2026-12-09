@@ -4,6 +4,7 @@
 //   (ids únicos, referência de `presaEm`, comprimento ≥ largura do oval).
 
 import { DIMENSOES_POR_FORMA, DIRECOES, FORMAS, FORMAS_DETALHE, MATERIAIS_DETALHE } from './tipos.ts';
+import { perfilValido } from './gerador.ts';
 import type { AnalisePartes, Dimensoes, Forma } from './tipos.ts';
 
 const medida = { type: 'number', exclusiveMinimum: 0, maximum: 200 } as const;
@@ -78,12 +79,16 @@ export const SCHEMA_ANALISE = {
             // A exigência por forma está nos `allOf` abaixo, que a API não aceita; a descrição repete a regra para o modelo.
             description:
               'Medidas em cm exigidas pela forma (ou pela formaMaisProxima): esfera → diametro; cilindro e cone → diametro e altura; ' +
-              'oval → comprimento, largura e altura (as três).',
+              'oval → comprimento, largura e altura (as três); perfil → altura e perfil (diâmetros de baixo para cima).',
             properties: {
               diametro: { ...medida, description: 'Esfera, cilindro e cone (no cone, diâmetro da base).' },
               altura: { ...medida, description: 'Obrigatória para cilindro, cone e oval.' },
               comprimento: { ...medida, description: 'Só no oval (maior medida horizontal).' },
               largura: { ...medida, description: 'Só no oval (≤ comprimento).' },
+              perfil: {
+                type: 'array', minItems: 3, maxItems: 10, items: { type: 'number', minimum: 0, maximum: 200 },
+                description: 'Só no perfil: diâmetros de baixo para cima em alturas igualmente espaçadas (0 na ponta = fecha ali).',
+              },
             },
           },
           posicao: POSICAO,
@@ -244,7 +249,9 @@ export function validarAnalise(dado: unknown): Resultado<AnalisePartes> {
     } else {
       const dims = p.dimensoesCm as Record<string, unknown>;
       for (const [k, v] of Object.entries(dims)) {
-        if (!['diametro', 'altura', 'comprimento', 'largura'].includes(k)) erros.push(`${r}: dimensão desconhecida "${k}".`);
+        if (k === 'perfil') {
+          if (!perfilValido(v)) erros.push(`${r}: dimensoesCm.perfil deve ter de 3 a 10 diâmetros (cm, ≥ 0, algum maior que 0).`);
+        } else if (!['diametro', 'altura', 'comprimento', 'largura'].includes(k)) erros.push(`${r}: dimensão desconhecida "${k}".`);
         else if (!ehMedida(v)) erros.push(`${r}: dimensoesCm.${k} deve ser um número positivo.`);
       }
       if (forma) {

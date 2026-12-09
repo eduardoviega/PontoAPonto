@@ -16,6 +16,7 @@ const DESCRICAO_FORMA: Record<Forma | 'livre', string> = {
   cilindro: 'tubo reto: mesma largura do começo ao fim',
   cone: 'afina até uma ponta (chifre, bico, chapéu de bruxa)',
   oval: 'ovo ou feijão: alongada, mais comprida que larga',
+  perfil: 'silhueta que alarga e estreita ao longo da altura (ovo em pé, gota, pera, sino, barril)',
   livre: 'nenhuma dessas formas serve (orelha achatada, asa, topete, forma irregular)',
 };
 

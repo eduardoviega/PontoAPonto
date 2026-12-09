@@ -54,6 +54,10 @@ A abordagem "só prompt" entra apenas como comparação na apresentação.
 - Melhorias 2 e 3 do diagnóstico (09/12/2026): revisão visual (`src/ia/revisao.ts`: fotos + vistas do 3D → correções
   de campo validadas, aplicadas só se a pessoa marcar); o código acerta as contas das partes livres (`src/contas.ts`)
   antes de validar; a conferência pergunta a quantidade; esfera com meia carreira a menos (anel e fecho).
+- Forma "perfil" (09/12/2026): silhueta medida (`dimensoesCm.perfil`, diâmetros de baixo para cima) para corpos que
+  as 4 formas não descrevem (ovo, gota, pera, sino); gerador sem IA (`gerarPerfil`) que confere a própria altura.
+  Peça achatada: medidas da peça achatada como na foto (oval inclusive); achatada rasa demais vira aplique aberto.
+  Diagnóstico separa "limite da tensão" (diferença menor que 2 carreiras ou o anel) de erro de cálculo.
 - Fotos: a interface reduz no navegador; o lote reduz com `sharp` (1600 px, JPEG).
 - Cota do Gemini gratuito: 20 pedidos/dia POR MODELO. Reserva automática entre 6 modelos (`MODELOS_GEMINI_RESERVA`,
   decidido em 08/12/2026), uso em `resultados/.cota-gemini.json`; o lote é retomável.

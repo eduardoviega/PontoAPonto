@@ -14,6 +14,7 @@ import type { Projeto } from './pipeline.ts';
 import type { PecaPrevia, Vec3 } from './previa.ts';
 import { corParaHex } from './previa.ts';
 import { dimensoesDeCalculo } from './gerador.ts';
+import { TENSAO_PADRAO } from './tipos.ts';
 import { completarDetalhe, descreverFormato, formaPeloNome } from './detalhes.ts';
 
 export const ETAPAS = ['visao', 'conversao', 'conferencia', 'receita', 'previa'] as const;
@@ -93,10 +94,12 @@ function textoPosicao(p: Pick<Parte, 'posicao'>): string {
 /** Medidas que a peça 3D deveria ter, a partir da parte (forma mais próxima nas livres). */
 function alvo3D(p: Parte): { altura?: number; largura?: number } {
   const forma = p.tipo === 'primitiva' ? p.forma : p.formaMaisProxima;
-  const d = dimensoesDeCalculo(p);
-  if (forma === 'esfera') return { altura: d.diametro, largura: p.achatada ? undefined : d.diametro };
+  // Peça achatada: o 3D a mostra achatada, então a largura comparada é a da foto (a medida pedida, sem converter).
+  const d = p.achatada ? p.dimensoesCm : dimensoesDeCalculo(p);
+  if (forma === 'esfera') return { altura: d.diametro, largura: d.diametro };
   if (forma === 'oval') return { altura: d.altura, largura: d.comprimento };
-  return { altura: d.altura, largura: p.achatada ? undefined : d.diametro };
+  if (forma === 'perfil') return { altura: d.altura, largura: d.perfil ? Math.max(...d.perfil) : undefined };
+  return { altura: d.altura, largura: d.diametro };
 }
 
 function medida3D(peca: PecaPrevia): { altura: number; largura: number } {
@@ -134,10 +137,12 @@ function diagnosticarParte(p: Parte, projeto: Projeto, bruta: Obj | undefined, p
     if (conf > 100 || conf < 0) add('conversao', 'leitura', 'info', `confiança ${conf}% fora de 0–100: ajustada.`);
     const ang = Number(bruta.anguloGraus);
     if (ang >= 360 || ang < 0) add('conversao', 'leitura', 'info', `ângulo ${ang}° fora de 0–359: normalizado.`);
+    if (bruta.achatada === true && !p.achatada) add('conversao', 'representacao', 'info', 'lida como achatada, mas é rasa demais: virou aplique (peça aberta e plana).');
     if (bruta.achatada === true && bruta.final === 'fechado') add('conversao', 'representacao', 'info', 'achatada com final "fechado": virou aberta (peça achatada é costurada pela borda).');
     if (Array.isArray(bruta.faixas) && bruta.faixas.length > 0 && !p.faixas?.length) add('conversao', 'representacao', 'info', 'as faixas eram de uma cor só (a da peça) e foram descartadas.');
   }
-  const dims = Object.entries(p.dimensoesCm).map(([k, v]) => `${k} ${cm(v as number)}`).join(', ');
+  const dims = Object.entries(p.dimensoesCm)
+    .map(([k, v]) => (Array.isArray(v) ? `${k} ${v.map((x) => cm(x)).join('/')}` : `${k} ${cm(v as number)}`)).join(', ');
   const conversao = `${forma} ×${p.quantidade} · ${dims} · ${textoPosicao(p)}${p.achatada ? ' · achatada' : ''}` +
     `${p.faixas?.length ? ` · faixas ${p.faixas.map((f) => `${f.cor}@${pct(f.de)}`).join(', ')}` : ''}`;
 
@@ -186,9 +191,22 @@ function diagnosticarParte(p: Parte, projeto: Projeto, bruta: Obj | undefined, p
     const m = medida3D(peca);
     const a = alvo3D(p);
     const tolerancia = p.tipo === 'livre' ? 0.4 : 0.25;
+    // Limite da tensão: o crochê não tem resolução menor que ~2 carreiras na altura e o anel de 6 pontos na largura.
+    // Peça pequena que erra menos que isso não tem receita melhor com esse fio: não é erro de cálculo.
+    const t = rec?.tensao ?? TENSAO_PADRAO;
+    const resolucao = Math.max(2 * t.alturaCarreiraCm, 6 / t.pontosPorCm / Math.PI);
     const desvios: string[] = [];
-    if (a.altura && Math.abs(m.altura / a.altura - 1) > tolerancia) desvios.push(`altura ${cm(m.altura)} (pedido ${cm(a.altura)})`);
-    if (a.largura && Math.abs(m.largura / a.largura - 1) > tolerancia) desvios.push(`largura ${cm(m.largura)} (pedido ${cm(a.largura)})`);
+    const noLimite: string[] = [];
+    const conferir = (nome: string, feito: number, pedido: number | undefined): void => {
+      if (!pedido || Math.abs(feito / pedido - 1) <= tolerancia) return;
+      (Math.abs(feito - pedido) <= resolucao ? noLimite : desvios).push(`${nome} ${cm(feito)} (pedido ${cm(pedido)})`);
+    };
+    conferir('altura', m.altura, a.altura);
+    conferir('largura', m.largura, a.largura);
+    if (noLimite.length) {
+      add('previa', 'calculo', 'info', `limite da tensão: ${noLimite.join(' e ')}. A diferença é menor que 2 carreiras ou que o anel inicial; ` +
+        'só diminui com o boneco maior ou com linha mais fina.');
+    }
     if (desvios.length) {
       add('previa', 'calculo', 'alerta', `a peça que a receita produz tem ${desvios.join(' e ')}: o desvio vem da receita, não do desenho.`);
     }

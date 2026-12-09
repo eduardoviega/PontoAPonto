@@ -134,6 +134,7 @@ test('todas as formas passam no validador de consistência (vários tamanhos e t
         cilindro: { diametro: a, altura: a * 1.3 },
         cone: { diametro: a, altura: a * 1.1 },
         oval: { comprimento: a * 1.5, largura: a, altura: a * 0.8 },
+        perfil: { altura: a * 1.2, perfil: [a * 0.6, a, a * 0.9, a * 0.4, 0] },
       };
       for (const forma of FORMAS) {
         for (const aberto of [true, false]) {

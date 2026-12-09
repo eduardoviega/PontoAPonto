@@ -92,7 +92,8 @@ export function perfilDaReceita(r: Receita): [number, number][] {
     rAnterior = rc;
   }
   if (!r.aberto) pts.push([0, y + 0.05]); // fio puxado fecha a peça
-  const final = r.aberto ? pts : encher(pts);
+  // A peça de perfil já sai com a silhueta suave da foto: o enchimento só arredonda as quinas (1 passada).
+  const final = r.aberto ? pts : encher(pts, r.forma === 'perfil' ? 1 : undefined);
   return final.map(([a, b]) => [Number(a.toFixed(3)), Number(b.toFixed(3))]);
 }
 
@@ -101,11 +102,11 @@ export function perfilDaReceita(r: Receita): [number, number][] {
  * e as carreiras retas fazem um tubo; a fibra arredonda as quinas. Suaviza os raios
  * (mantendo as pontas) e recalcula a altura com o mesmo comprimento de carreira.
  */
-function encher(pts: [number, number][]): [number, number][] {
+function encher(pts: [number, number][], passadasFixas?: number): [number, number][] {
   let r = pts.map(([x]) => x);
   // Peças grandes têm muitas carreiras retas (a esfera de 12 cm vira um "barril" sem enchimento):
   // o número de passadas cresce com o número de carreiras.
-  const passadas = Math.max(4, Math.round(pts.length / 2.5));
+  const passadas = passadasFixas ?? Math.max(4, Math.round(pts.length / 2.5));
   for (let passada = 0; passada < passadas; passada++) {
     r = r.map((x, i) => (i === 0 || i === r.length - 1 ? x : (r[i - 1]! + 2 * x + r[i + 1]!) / 4));
   }
@@ -329,8 +330,8 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
       const k = Math.sqrt(r.dimensoesCm.comprimento / r.dimensoesCm.largura);
       escalaXZ = [k, 1 / k];
     }
-    // Peça achatada: as duas camadas encostam; fica fina no eixo local z.
-    if (r.achatada || p.achatada) escalaXZ = [escalaXZ[0] * 1.4, 0.25];
+    // Peça achatada: as duas camadas encostam e a largura vira meia volta (π·r = 2r · π/2), fina no eixo local z.
+    if (r.achatada || p.achatada) escalaXZ = [Math.PI / 2, 0.25];
     pecas.set(p.id, {
       parteId: p.id, nome: p.nome, cor: corParaHex(p.cor), perfil, segmentos: segmentosDaReceita(r, perfil.length), escalaXZ, instancias: [],
     });
