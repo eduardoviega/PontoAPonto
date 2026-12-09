@@ -1,0 +1,40 @@
+{
+  "versao": 1,
+  "alturaTotalCm": 20,
+  "partes": [
+    {
+      "id": "cabeca", "nome": "cabeça", "tipo": "primitiva", "forma": "esfera",
+      "cor": "branco", "quantidade": 1, "dimensoesCm": { "diametro": 7.5 },
+      "posicao": { "presaEm": "corpo", "local": "topo do corpo" }, "confianca": 0.9
+    },
+    {
+      "id": "corpo", "nome": "corpo", "tipo": "primitiva", "forma": "oval",
+      "cor": "rosa claro", "quantidade": 1, "dimensoesCm": { "comprimento": 7, "largura": 6, "altura": 6 },
+      "posicao": { "presaEm": null, "local": "peça principal" }, "confianca": 0.85
+    },
+    {
+      "id": "orelha", "nome": "orelha", "tipo": "livre",
+      "descricao": "orelha comprida e achatada, mais larga no meio e afinando na ponta, levemente curvada para trás",
+      "formaMaisProxima": "cilindro", "aberto": true,
+      "cor": "branco", "quantidade": 2, "dimensoesCm": { "diametro": 2.2, "altura": 7 },
+      "posicao": { "presaEm": "cabeca", "local": "topo, um de cada lado" }, "confianca": 0.75
+    },
+    {
+      "id": "pata-dianteira", "nome": "pata dianteira", "tipo": "primitiva", "forma": "cilindro",
+      "cor": "branco", "quantidade": 2, "dimensoesCm": { "diametro": 1.8, "altura": 5 },
+      "posicao": { "presaEm": "corpo", "local": "laterais, logo abaixo do pescoço" }, "confianca": 0.8
+    },
+    {
+      "id": "pe", "nome": "pé", "tipo": "livre",
+      "descricao": "pé alongado em forma de feijão, achatado embaixo, com a ponta arredondada para a frente",
+      "formaMaisProxima": "oval",
+      "cor": "branco", "quantidade": 2, "dimensoesCm": { "comprimento": 4, "largura": 2.2, "altura": 1.8 },
+      "posicao": { "presaEm": "corpo", "local": "base, um de cada lado, apontando para a frente" }, "confianca": 0.6
+    },
+    {
+      "id": "rabo", "nome": "rabo", "tipo": "primitiva", "forma": "esfera",
+      "cor": "branco", "quantidade": 1, "dimensoesCm": { "diametro": 2.5 },
+      "posicao": { "presaEm": "corpo", "local": "atrás, perto da base" }, "confianca": 0.55
+    }
+  ]
+}

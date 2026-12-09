@@ -1,0 +1,71 @@
+# Ponto a Ponto: foto → receita de amigurumi (Junção B)
+
+Nome do projeto: **Ponto a Ponto**. Subtítulo: _a IA interpreta a foto, o código confere cada carreira._
+
+Trabalho final da disciplina "IA no desenvolvimento profissional". **Entrega e apresentação: 16/12/2026.**
+Responda e escreva comentários, mensagens de erro e textos da receita em **português**.
+
+## Ideia
+Ferramenta que recebe a foto de um boneco e gera uma receita de amigurumi (crochê) carreira por carreira,
+com montagem e prévia 3D. Princípio: **a IA interpreta e cria; o código calcula e confere.**
+
+## Arquitetura (Junção B)
+1. IA (visão) → JSON de partes (`SCHEMA_ANALISE` em `src/schema-partes.ts`; **pronto**, `src/ia/visao.ts`). Parte `primitiva`
+   (esfera, cilindro, cone, oval) ou `livre` (descrição + `formaMaisProxima`), com dimensões, cor, posição e confiança.
+2. Tela de ajuste humano: usuário confirma/corrige as partes (**pronto**, `web/`).
+3. Gerador paramétrico (sem IA) para as primitivas — `src/gerador.ts`. **Pronto.**
+4. IA escreve as partes livres no mesmo formato JSON (`ops` + `total`), usando receitas do gerador como few-shot (**pronto**, `src/ia/partes-livres.ts`).
+5. Validador: consistência (`src/consistencia.ts`) + forma/tamanho (`src/tamanho.ts`), juntos em `validarReceita` (**pronto**).
+   Se falhar, o erro volta para a IA (máx. 3 tentativas); depois, fallback para a primitiva mais próxima (**pronto**).
+6. Montagem: conferir circunferências das partes costuradas (`pontosFinais`); IA reescreve as instruções (**pronto**, `src/montagem.ts`).
+7. Saída: receita em PT (pb, aum, dim, anel mágico) + materiais + prévia 3D (three.js) (**pronto**, `src/previa.ts`, `web/`).
+
+A abordagem "só prompt" entra apenas como comparação na apresentação.
+
+## Decisões técnicas
+- TypeScript em tudo, Node ≥ 22.6 rodando `.ts` direto (`--experimental-strip-types`). Só sintaxe apagável
+  (sem `enum`, `namespace`, parameter properties). Imports relativos com extensão `.ts`.
+- Testes com `node:test` + `node:assert/strict`. Rode `npm test` e `npm run typecheck` após mudanças.
+- Formato da receita: JSON próprio. Carreira = `{ n, ops, total, alca?, obs?, instrucao }`; ops:
+  `anel`, `correntes` (base do oval, 2n−3 bases), `pb`, `aum`, `dim`, `varios`, `rep`. `instrucao` é gerada a partir de `ops`.
+- CrochetPARADE descartado como formato principal (só navegador, sem CLI, GPLv3); no máximo exportação opcional.
+- Tensão padrão: 3 pontos/cm, 0,35 cm/carreira.
+- Chave da API fica no backend, nunca no front. Ela vai no `.env` da raiz (lido por `src/ambiente.ts`, fora do git;
+  modelo em `.env.example`), não em variável de ambiente do Windows.
+- Backend: `node:http` puro (`src/servidor.ts`).
+- Provedor de IA: **Google Gemini** (`@google/genai`, `gemini-4-hydrogen`, camada gratuita; escolhido por responder em ~3 s contra 60–80 s do `gemini-3.8-flash`), decidido em 08/12/2026
+  porque o plano da conta é o Pro, que não inclui crédito de API do Claude. O Claude (`claude-opus-5-5`) continua
+  disponível com `AMIGURUMI_PROVEDOR=claude` + `ANTHROPIC_API_KEY`. O Gemini não aceita `const` no schema
+  (`schemaParaAPI` converte para `enum`).
+- Toda chamada de IA passa pela interface `ModeloIA` (`src/ia/cliente.ts`); testes usam `test/ia-falsa.ts`, nunca a API.
+- Sem chave, o sistema roda no modo "só primitivas" (fallback nas partes livres).
+- Visão aceita 1 a 5 fotos do mesmo boneco num pedido só. A IA responde num formato só com inteiros
+  (`dimensoesMm`, `confiancaPct`, as quatro medidas sempre presentes com 0 = não usa) e o código converte para cm:
+  com decimais o Gemini degenerava (5.4e-100, milhares de zeros) e com campos opcionais esquecia a altura do oval.
+- Fotos: a interface reduz no navegador; o lote reduz com `sharp` (1600 px, JPEG).
+- Cota do Gemini gratuito: 20 pedidos/dia POR MODELO. Reserva automática entre 6 modelos (`MODELOS_GEMINI_RESERVA`,
+  decidido em 08/12/2026), uso em `resultados/.cota-gemini.json`; o lote é retomável.
+  Evite gastar cota em testes manuais: os testes automáticos usam IA falsa.
+
+## Cronograma restante
+| Dia | Tarefa | Situação |
+|---|---|---|
+| até 9/12 | Checagem de tamanho; visão → JSON | código pronto; falta rodar nas ~15 fotos (`npm run visao`, precisa da GEMINI_API_KEY) |
+| 8–9 | IA nas partes livres + loop + fallback | pronto |
+| 10 | Montagem e compatibilidade | pronto |
+| 11–12 | Interface, tela de ajuste, prévia 3D | pronto |
+| 13 | Comparativo | script pronto (`npm run comparativo`); falta rodar com a chave |
+| 14–15 | Slides e ensaio | a fazer |
+
+## Comandos
+```bash
+npm install
+npm test
+npm run typecheck
+npm run exemplo   # receita do urso de exemplo em markdown
+npm run schema    # JSON Schema da análise de partes
+npm run servidor  # interface em http://localhost:3000 (?demo abre o urso)
+npm run comparativo
+npm run visao     # fotos/ → resultados/visao/
+npm run testar-ia # confere chave e modelo
+```

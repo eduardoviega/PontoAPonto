@@ -1,0 +1,249 @@
+// Prévia 3D (dados para o three.js).
+// Cada peça vira um sólido de revolução cujo perfil sai das próprias carreiras da receita:
+// raio de cada carreira = pontos ÷ (pontos/cm) ÷ 2π, e cada carreira sobe `alturaCarreiraCm` pela superfície.
+// Assim a prévia mostra a forma que a receita realmente produz (inclusive as escritas pela IA).
+// O posicionamento é uma heurística a partir do texto de `posicao.local`.
+
+import type { Parte, Receita } from './tipos.ts';
+
+export type Vec3 = [number, number, number];
+
+export interface InstanciaPrevia {
+  /** Ponto do eixo local y = 0 (anel mágico), em cm. */
+  origem: Vec3;
+  /** Direção do eixo local +y (unitário). */
+  eixo: Vec3;
+}
+
+export interface PecaPrevia {
+  parteId: string;
+  nome: string;
+  cor: string;
+  /** Pares [raio, y] em cm, do anel mágico até a última carreira. */
+  perfil: [number, number][];
+  /** Escala aplicada nos eixos locais x e z (o oval é achatado num sentido). */
+  escalaXZ: [number, number];
+  instancias: InstanciaPrevia[];
+}
+
+export interface Previa {
+  pecas: PecaPrevia[];
+  /** Raio da esfera que envolve o boneco (para posicionar a câmera). */
+  raioCena: number;
+}
+
+// ---------------------------------------------------------------------------
+// Perfil
+// ---------------------------------------------------------------------------
+
+export function perfilDaReceita(r: Receita): [number, number][] {
+  const { pontosPorCm: ppc, alturaCarreiraCm: h } = r.tensao;
+  const carreiras = r.carreiras.filter((c) => c.n > 0);
+  const raio = (pontos: number): number => pontos / ppc / (2 * Math.PI);
+  const comecaComCorrentes = r.carreiras[0]?.n === 0;
+  const pts: [number, number][] = comecaComCorrentes ? [] : [[0, 0]];
+  let y = 0;
+  let rAnterior = comecaComCorrentes ? raio(carreiras[0]?.total ?? 0) : 0;
+  if (comecaComCorrentes) pts.push([rAnterior, 0]);
+  for (const c of carreiras.slice(comecaComCorrentes ? 1 : 0)) {
+    const rc = raio(c.total);
+    const dr = rc - rAnterior;
+    // A carreira mede h ao longo da superfície; o que não vai para o lado sobe.
+    y += Math.sqrt(Math.max(h * h - dr * dr, (0.15 * h) ** 2));
+    pts.push([rc, y]);
+    rAnterior = rc;
+  }
+  if (!r.aberto) pts.push([0, y + 0.05]); // fio puxado fecha a peça
+  const final = r.aberto ? pts : encher(pts);
+  return final.map(([a, b]) => [Number(a.toFixed(3)), Number(b.toFixed(3))]);
+}
+
+/**
+ * Simula o enchimento de uma peça fechada: os aumentos de +6 por carreira fazem discos planos
+ * e as carreiras retas fazem um tubo; a fibra arredonda as quinas. Suaviza os raios
+ * (mantendo as pontas) e recalcula a altura com o mesmo comprimento de carreira.
+ */
+function encher(pts: [number, number][]): [number, number][] {
+  let r = pts.map(([x]) => x);
+  // Peças grandes têm muitas carreiras retas (a esfera de 12 cm vira um "barril" sem enchimento):
+  // o número de passadas cresce com o número de carreiras.
+  const passadas = Math.max(4, Math.round(pts.length / 2.5));
+  for (let passada = 0; passada < passadas; passada++) {
+    r = r.map((x, i) => (i === 0 || i === r.length - 1 ? x : (r[i - 1]! + 2 * x + r[i + 1]!) / 4));
+  }
+  const saida: [number, number][] = [[r[0]!, 0]];
+  for (let i = 1; i < pts.length; i++) {
+    const passo = Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
+    const dr = r[i]! - r[i - 1]!;
+    saida.push([r[i]!, saida[i - 1]![1] + Math.sqrt(Math.max(passo * passo - dr * dr, (0.3 * passo) ** 2))]);
+  }
+  return saida;
+}
+
+// ---------------------------------------------------------------------------
+// Cores
+// ---------------------------------------------------------------------------
+
+const CORES: [string, string][] = [
+  ['rosa claro', '#f5c4d3'], ['azul claro', '#9cc3ea'], ['verde claro', '#a8d5a2'], ['cinza claro', '#c7ccd2'],
+  ['azul marinho', '#243b6b'], ['verde escuro', '#2f6b3a'], ['marrom claro', '#a7774a'], ['marrom escuro', '#4f2f1a'],
+  ['marrom', '#7a4a2a'], ['bege', '#d9bf94'], ['creme', '#f1e6c8'], ['caramelo', '#b5752e'], ['branco', '#f4f4f2'],
+  ['preto', '#2a2a2e'], ['rosa', '#ee9bb6'], ['vermelho', '#c8322f'], ['vinho', '#7b2035'], ['azul', '#3d6fc4'],
+  ['verde', '#4c9a52'], ['amarelo', '#f2cf3c'], ['mostarda', '#c9a227'], ['laranja', '#e8842c'], ['cinza', '#9aa0a6'],
+  ['roxo', '#7d55b0'], ['lilas', '#b9a0dc'], ['dourado', '#c9a23c'], ['salmao', '#f19c80'], ['turquesa', '#3fb8af'],
+];
+
+const semAcento = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+export function corParaHex(nome: string): string {
+  const n = semAcento(nome);
+  for (const [k, hex] of CORES) if (n.includes(k)) return hex;
+  // Cor desconhecida: tom estável derivado do nome.
+  let hash = 0;
+  for (const ch of n) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  const hue = hash % 360;
+  return `hsl(${hue}, 45%, 60%)`;
+}
+
+// ---------------------------------------------------------------------------
+// Posicionamento
+// ---------------------------------------------------------------------------
+
+const somar = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const escalar = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
+const ponto = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const norma = (a: Vec3): number => Math.hypot(...a);
+const unit = (a: Vec3): Vec3 => {
+  const n = norma(a);
+  return n < 1e-9 ? [0, 1, 0] : escalar(a, 1 / n);
+};
+
+/** Direção (a partir do centro da parte de destino) lida do texto de `local`. */
+export function direcaoDoLocal(local: string): { dir: Vec3; lateral: boolean } {
+  const t = semAcento(local);
+  let d: Vec3 = [0, 0, 0];
+  const tem = (re: RegExp): boolean => re.test(t);
+  if (tem(/\b(topo|cima|alto|superior|acima)\b/)) d = somar(d, [0, 1, 0]);
+  if (tem(/\b(pescoco|ombros?)\b/)) d = somar(d, [0, 1, 0]); // "logo abaixo do pescoço" fica no alto da peça
+  if (tem(/\bbase\b|\b(pes|chao)\b/)) d = somar(d, [0, -1.5, 0]);
+  else if (tem(/\b(baixo|abaixo|embaixo|inferior)\b/)) d = somar(d, [0, -1, 0]);
+  if (tem(/\b(frente|frontal|rosto|focinho)\b/)) d = somar(d, [0, 0, 1.5]);
+  if (tem(/\b(tras|traseira|costas|atras)\b/)) d = somar(d, [0, 0, -1.5]);
+  const lateral = tem(/\b(lado|lados|lateral|laterais|esquerd\w*|direit\w*)\b/);
+  if (lateral) d = somar(d, [tem(/\besquerd/) && !tem(/\bdireit/) ? -1 : 1, 0, 0]);
+  if (norma(d) < 1e-9) d = [0, 0, 1];
+  return { dir: unit(d), lateral };
+}
+
+interface Medida {
+  altura: number;
+  raio: number;
+}
+
+export function montarPrevia(partes: readonly Parte[], receitas: readonly Receita[]): Previa {
+  const receitaDe = new Map(receitas.map((r) => [r.parteId, r]));
+  const medidas = new Map<string, Medida>();
+  const pecas = new Map<string, PecaPrevia>();
+
+  for (const p of partes) {
+    const r = receitaDe.get(p.id);
+    if (!r) continue;
+    const perfil = perfilDaReceita(r);
+    medidas.set(p.id, { altura: perfil.at(-1)?.[1] ?? 0, raio: Math.max(...perfil.map(([x]) => x)) });
+    let escalaXZ: [number, number] = [1, 1];
+    if (r.forma === 'oval' && r.dimensoesCm.comprimento && r.dimensoesCm.largura) {
+      const k = Math.sqrt(r.dimensoesCm.comprimento / r.dimensoesCm.largura);
+      escalaXZ = [k, 1 / k];
+    }
+    pecas.set(p.id, { parteId: p.id, nome: p.nome, cor: corParaHex(p.cor), perfil, escalaXZ, instancias: [] });
+  }
+
+  // Em largura a partir das peças principais, para o destino já estar posicionado.
+  const fila = partes.filter((p) => p.posicao.presaEm === null);
+  // Peça principal em pé, com a parte mais larga embaixo (é onde o boneco se apoia). A receita pode
+  // começar pela base ou pela ponta (ex.: o corpo do Patrick começa na ponta da cabeça): vira se preciso.
+  fila.forEach((p, i) => {
+    const peca = pecas.get(p.id);
+    const m = medidas.get(p.id);
+    if (!peca || !m) return;
+    const larguraEmCima = parteLargaEmCima(peca.perfil);
+    peca.instancias.push(larguraEmCima ? { origem: [i * 12, m.altura, 0], eixo: [0, -1, 0] } : { origem: [i * 12, 0, 0], eixo: [0, 1, 0] });
+  });
+  const feitos = new Set(fila.map((p) => p.id));
+  let mudou = true;
+  while (mudou) {
+    mudou = false;
+    for (const p of partes) {
+      const destinoId = p.posicao.presaEm;
+      if (feitos.has(p.id) || destinoId === null || !feitos.has(destinoId)) continue;
+      posicionar(p, pecas.get(destinoId), medidas.get(destinoId), pecas.get(p.id), medidas.get(p.id));
+      feitos.add(p.id);
+      mudou = true;
+    }
+  }
+
+  let raioCena = 1;
+  for (const peca of pecas.values()) {
+    const m = medidas.get(peca.parteId)!;
+    for (const inst of peca.instancias) {
+      const centro = somar(inst.origem, escalar(inst.eixo, m.altura / 2));
+      raioCena = Math.max(raioCena, norma(centro) + Math.max(m.altura / 2, m.raio));
+    }
+  }
+  return { pecas: [...pecas.values()], raioCena: Number(raioCena.toFixed(2)) };
+}
+
+function posicionar(p: Parte, destino?: PecaPrevia, mDestino?: Medida, peca?: PecaPrevia, m?: Medida): void {
+  if (!destino || !mDestino || !peca || !m || destino.instancias.length === 0) return;
+  const { dir, lateral } = direcaoDoLocal(p.posicao.local);
+  const umPorDestino = destino.instancias.length > 1 && destino.instancias.length === p.quantidade;
+
+  for (let k = 0; k < p.quantidade; k++) {
+    const base = destino.instancias[umPorDestino ? k : 0]!;
+    let d: Vec3 = [...dir];
+    if (umPorDestino) {
+      // Ex.: uma mão em cada braço: segue a direção em que o braço aponta.
+      d = unit(somar(escalar(base.eixo, -1), escalar(dir, 0.3)));
+    } else if (p.quantidade > 1) {
+      const lado = k % 2 === 0 ? 1 : -1;
+      const par = Math.floor(k / 2);
+      const pares = Math.ceil(p.quantidade / 2);
+      d = lateral || Math.abs(d[0]) > 0.01 ? [Math.abs(d[0]) * lado || lado * 0.6, d[1], d[2]] : [lado * 0.5, d[1], d[2] || 0.2];
+      if (pares > 1) d = [d[0], d[1], d[2] + (par - (pares - 1) / 2) * 0.9];
+      d = unit(d);
+    }
+    // Centro e extensão da peça de destino na direção d.
+    const centro = somar(base.origem, escalar(base.eixo, mDestino.altura / 2));
+    const alinh = Math.abs(ponto(d, base.eixo));
+    const extensao = alinh * (mDestino.altura / 2) + (1 - alinh) * mDestino.raio;
+    const superficie = somar(centro, escalar(d, extensao));
+    const fechada = (peca.perfil.at(-1)?.[0] ?? 0) === 0;
+    if (fechada) {
+      // Peça fechada e cheia (cabeça, olho, caveira): fica em pé, encostada e um pouco afundada no destino.
+      const cima: Vec3 = [0, 1, 0];
+      const alinhCima = Math.abs(ponto(d, cima));
+      const extensaoPeca = alinhCima * (m.altura / 2) + (1 - alinhCima) * m.raio;
+      const centroPeca = somar(superficie, escalar(d, extensaoPeca * 0.75));
+      peca.instancias.push({ origem: arred(somar(centroPeca, [0, -m.altura / 2, 0])), eixo: cima });
+    } else {
+      // Peça aberta (braço, bico, orelha): cresce de fora para dentro, com a abertura encostada no destino.
+      const origem = somar(superficie, escalar(d, m.altura * 0.9));
+      peca.instancias.push({ origem: arred(origem), eixo: arred(escalar(d, -1)) });
+    }
+  }
+}
+
+/** A metade de cima do perfil é mais larga que a de baixo (média dos raios ponderada pela altura)? */
+function parteLargaEmCima(perfil: [number, number][]): boolean {
+  const altura = perfil.at(-1)?.[1] ?? 0;
+  if (altura <= 0) return false;
+  let soma = 0;
+  let pesos = 0;
+  for (const [r, y] of perfil) {
+    soma += r * r * y;
+    pesos += r * r;
+  }
+  return pesos > 0 && soma / pesos > altura * 0.55;
+}
+
+const arred = (v: Vec3): Vec3 => [Number(v[0].toFixed(3)), Number(v[1].toFixed(3)), Number(v[2].toFixed(3))];

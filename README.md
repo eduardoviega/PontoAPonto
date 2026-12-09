@@ -1,0 +1,130 @@
+# Ponto a Ponto: foto → receita de amigurumi (Junção B)
+
+_A IA interpreta a foto, o código confere cada carreira._
+
+Recebe a foto de um boneco e gera a receita de amigurumi carreira por carreira, com montagem e prévia 3D.
+Princípio: **a IA interpreta e cria; o código calcula e confere.**
+
+```
+foto ──IA (visão)──▶ partes (JSON) ──tela de ajuste──▶ partes conferidas
+   primitivas ──gerador (cálculo)──────────────────────────┐
+   livres ─────IA escreve ─▶ validador ─┬─ ok ─────────────┼─▶ montagem ─▶ receita + prévia 3D
+                    ▲   erros (até 3x) ─┘                   │
+                    └──────────────── senão: fallback ──────┘
+```
+
+## Rodar
+
+Requer Node ≥ 22.6 (roda TypeScript direto, sem build).
+
+```bash
+npm install
+npm run servidor     # interface em http://localhost:3000  (http://localhost:3000/?demo abre com o urso pronto)
+npm test             # 73 testes (node:test), a IA é simulada
+npm run typecheck
+npm run exemplo      # receita do urso em markdown pela linha de comando
+npm run comparativo  # só prompt × só primitivas × Junção B nos 3 exemplos → resultados/comparativo.md
+npm run visao        # visão em lote nas fotos de fotos/ → resultados/visao/ (até 5 fotos por boneco)
+npm run schema       # JSON Schema da análise de partes
+```
+
+### Chave da API (Google Gemini, camada gratuita)
+
+A IA só roda no backend. O provedor padrão é o **Google Gemini** (`@google/genai`, modelo `gemini-4-hydrogen`),
+porque tem camada gratuita; a API do Claude é cobrada à parte do plano Pro. Crie a chave em aistudio.google.com,
+copie `.env.example` para `.env` e preencha `GEMINI_API_KEY`. O `.env` fica fora do git; variáveis definidas no
+terminal têm prioridade sobre ele.
+
+```powershell
+Copy-Item .env.example .env   # depois abra o .env e cole a chave em GEMINI_API_KEY=
+npm run testar-ia             # uma chamada minúscula para conferir chave, modelo, imagem e JSON
+npm run servidor
+```
+
+Na camada gratuita o Google pode usar o conteúdo enviado para melhorar os produtos (não envie fotos pessoais).
+O limite é de **20 pedidos por dia por modelo**, então o cliente usa uma **reserva automática**: quando a cota de um
+modelo acaba, segue com o próximo da fila (6 modelos ≈ 120 pedidos por dia). O uso do dia fica em
+`resultados/.cota-gemini.json`, os relatórios dizem qual modelo respondeu cada pedido, e no comparativo cada boneco
+usa um modelo só nas três abordagens. Limite por minuto: espera e tenta de novo; limite diário: troca de modelo na hora.
+
+| Variável (no `.env`) | Para quê |
+|---|---|
+| `GEMINI_API_KEY` | Chave do Gemini (provedor padrão) |
+| `GEMINI_MODELO` | Modelo preferido, vai para o começo da fila (padrão `gemini-4-hydrogen`) |
+| `GEMINI_MODELOS` | Fila inteira da reserva, separada por vírgulas |
+| `ANTHROPIC_API_KEY` + `AMIGURUMI_PROVEDOR=claude` | Usa o Claude (Opus 5.5) em vez do Gemini; a API é paga |
+| `PORT` | Porta do servidor (padrão 3000) |
+
+Sem chave, tudo continua funcionando no modo **só primitivas**: a análise de foto fica desligada (use o exemplo
+ou monte as partes à mão na tela de ajuste) e as partes livres usam a forma básica mais próxima.
+
+## Estrutura
+
+| Arquivo | O que faz |
+|---|---|
+| `src/tipos.ts` | Tipos: `Parte` (primitiva/livre), `Op`, `Carreira`, `Receita`, tensão padrão |
+| `src/schema-partes.ts` | JSON Schema da saída da visão + `validarAnalise` (ids, `presaEm`, ciclos, oval C ≥ L) |
+| `src/ia/cliente.ts` | Interface `ModeloIA`, escolha do provedor e implementação com o Claude |
+| `src/ia/gemini.ts` | Implementação com o Gemini (JSON Schema na resposta, novas tentativas em 429) e a reserva automática entre modelos |
+| `src/ia/cota.ts` | Uso diário de cada modelo (zera no dia do Pacífico, como a cota do Google) |
+| `src/testar-ia.ts` | `npm run testar-ia`: confere chave, modelo, imagem e JSON numa chamada minúscula |
+| `src/ia/visao.ts` | **Etapa 1** – 1 a 5 fotos do mesmo boneco → partes, com até 3 tentativas devolvendo os erros do validador. A IA responde só com inteiros (mm e %), porque decimais degeneravam no Gemini |
+| `src/gerador.ts`, `src/distribuir.ts` | **Etapa 3** – esfera, cilindro, cone, oval; `gerarFallback` |
+| `src/ia/partes-livres.ts` | **Etapas 4–5** – IA escreve a parte livre (ops + total) + loop de correção + fallback |
+| `src/consistencia.ts` | Validador de consistência (aritmética de cada carreira) |
+| `src/tamanho.ts`, `src/medidas.ts` | Validador de forma/tamanho (circunferência, nº de carreiras, fechamento) |
+| `src/validador.ts` | `validarReceita`: consistência e, se a conta fechar, tamanho |
+| `src/montagem.ts` | **Etapa 6** – ordem de costura, abertura × destino, passos (IA só reescreve se mantiver os números) |
+| `src/previa.ts` | **Etapa 7** – perfil 3D de cada peça calculado das carreiras + posicionamento pelo texto do local |
+| `src/pipeline.ts` | Orquestra tudo a partir da análise ajustada |
+| `src/texto.ts` | Receita → markdown em português |
+| `src/servidor.ts` | Backend (`node:http`): `/api/status`, `/api/exemplo`, `/api/analisar`, `/api/receita` + arquivos de `web/` |
+| `web/` | Interface: envio da foto, tela de ajuste, receita, validação e prévia 3D (three.js) |
+| `src/comparativo.ts` | **Etapa 8** – comparativo das três abordagens |
+| `src/lote-visao.ts` | Visão em lote: `nome-1.jpg … nome-5.jpg` (ou uma subpasta) = um boneco; reduz as fotos para 1600 px com `sharp` |
+| `src/cli.ts` | Pipeline pela linha de comando |
+
+## Formato da receita (JSON próprio)
+
+Cada carreira guarda **operações estruturadas** e o texto é gerado a partir delas:
+
+```json
+{ "n": 3, "ops": [{ "op": "rep", "seq": [{ "op": "pb", "n": 1 }, { "op": "aum", "n": 1 }], "vezes": 6 }],
+  "total": 18, "instrucao": "(1 pb, 1 aum) x6" }
+```
+
+Operações: `anel`, `correntes` (base do oval, 2n−3 bases), `pb`, `aum`, `dim`, `varios` (n pb no mesmo ponto), `rep`.
+A IA escreve as partes livres **nesse mesmo formato** (sem `instrucao`, que o código gera), então o validador
+confere a conta sem interpretar texto livre. Nas respostas da IA, `rep` não pode conter outro `rep`
+(as saídas estruturadas não aceitam schema recursivo).
+
+## Regras do gerador
+
+- Tensão padrão: 3 pontos/cm, 0,35 cm/carreira.
+- **Esfera:** M = π·D·3 arredondado para múltiplo de 6; +6/carreira até M; retas; −6/carreira até 6.
+  D = 3,8 cm reproduz a bolinha clássica de 36 pontos (17 carreiras).
+- **Cilindro:** fundo plano até M, 1ª parede pela alça de trás, round(altura / 0,35) paredes. Aberto por padrão.
+- **Cone:** da ponta até round(π·D·3), crescimento linear ao longo da geratriz, no máx. +6/carreira.
+- **Oval:** N = s + 3 correntes (s = (C − L)·3); pontas crescem como meias esferas; fechado diminui espelhado.
+
+## Validador
+
+1. **Consistência:** cada carreira consome exatamente o total da anterior; total declarado = o que as ops produzem;
+   numeração; anel/correntes só no início.
+2. **Tamanho** (só roda se a conta fechar): circunferência máxima e nº de carreiras dentro de 20% do pedido
+   (35% para partes livres, comparadas com a forma mais próxima), com folga mínima de 6 pontos / 2 carreiras;
+   peça fechada termina com ≤ 12 pontos. As mensagens dizem a faixa aceitável, porque voltam para a IA.
+3. Toda receita do gerador passa no validador (teste de varredura com ~530 partes).
+
+## Prévia 3D
+
+O perfil de cada peça sai da própria receita: raio = pontos ÷ 3 ÷ 2π e cada carreira anda 0,35 cm pela superfície.
+Nas peças fechadas o perfil é suavizado para imitar o enchimento. A posição de cada peça vem do texto de
+`posicao.local` ("topo", "laterais", "frente", "base", "pescoço"…), então é uma aproximação para conferir a
+receita, não um modelo fiel do boneco.
+
+## Por que não CrochetPARADE
+
+Avaliado em 03/12/2026: é uma aplicação **só de navegador** (JS + WebAssembly + Pyodide), sem CLI nem pacote npm,
+licença **GPLv3**. Integrar custaria dias e amarraria a licença; o ganho (validação) já é coberto pelo validador próprio.
+Fica como possível **exportação** opcional.

@@ -1,0 +1,45 @@
+{
+  "versao": 1,
+  "alturaTotalCm": 15,
+  "partes": [
+    {
+      "id": "cabeca", "nome": "cabeça", "tipo": "primitiva", "forma": "esfera",
+      "cor": "marrom", "quantidade": 1, "dimensoesCm": { "diametro": 7 },
+      "posicao": { "presaEm": null, "local": "topo do corpo" }, "confianca": 0.92
+    },
+    {
+      "id": "corpo", "nome": "corpo", "tipo": "primitiva", "forma": "oval",
+      "cor": "marrom", "quantidade": 1, "dimensoesCm": { "comprimento": 7, "largura": 5.5, "altura": 5 },
+      "posicao": { "presaEm": "cabeca", "local": "abaixo da cabeça" }, "confianca": 0.81
+    },
+    {
+      "id": "focinho", "nome": "focinho", "tipo": "livre",
+      "descricao": "focinho achatado em forma de feijão, 2,5 cm de largura",
+      "formaMaisProxima": "oval", "aberto": true,
+      "cor": "bege", "quantidade": 1, "dimensoesCm": { "comprimento": 3, "largura": 2, "altura": 1 },
+      "posicao": { "presaEm": "cabeca", "local": "centro da frente, metade inferior" }, "confianca": 0.64
+    },
+    {
+      "id": "orelha", "nome": "orelha", "tipo": "livre",
+      "descricao": "orelha semicircular achatada",
+      "formaMaisProxima": "esfera",
+      "cor": "marrom", "quantidade": 2, "dimensoesCm": { "diametro": 2 },
+      "posicao": { "presaEm": "cabeca", "local": "topo, um de cada lado" }, "confianca": 0.7
+    },
+    {
+      "id": "braco", "nome": "braço", "tipo": "primitiva", "forma": "cilindro",
+      "cor": "marrom", "quantidade": 2, "dimensoesCm": { "diametro": 1.8, "altura": 4 },
+      "posicao": { "presaEm": "corpo", "local": "laterais, logo abaixo do pescoço" }, "confianca": 0.88
+    },
+    {
+      "id": "perna", "nome": "perna", "tipo": "primitiva", "forma": "cilindro",
+      "cor": "marrom", "quantidade": 2, "dimensoesCm": { "diametro": 2.2, "altura": 3 },
+      "posicao": { "presaEm": "corpo", "local": "base, um de cada lado" }, "confianca": 0.86
+    },
+    {
+      "id": "chapeu", "nome": "chapéu", "tipo": "primitiva", "forma": "cone",
+      "cor": "vermelho", "quantidade": 1, "dimensoesCm": { "diametro": 3.5, "altura": 4 },
+      "posicao": { "presaEm": "cabeca", "local": "topo, levemente inclinado" }, "confianca": 0.9
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ponto a Ponto · foto para receita de amigurumi</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+  <link rel="stylesheet" href="estilo.css">
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <header class="topo">
+    <div class="marca">
+      <span class="logo" aria-hidden="true">⟳</span>
+      <div>
+        <h1>Ponto a Ponto</h1>
+        <p>A IA interpreta a foto, o código confere cada carreira.</p>
+      </div>
+    </div>
+    <span id="status-ia" class="chip">verificando IA…</span>
+  </header>
+
+  <main>
+    <!-- Resultados salvos (análises das fotos e receitas já geradas: abrir não chama a IA) -->
+    <section class="etapa" id="salvos" hidden>
+      <div class="etapa-cab"><h2>Resultados salvos</h2></div>
+      <p class="dica">Bonecos já analisados. Abrir uma receita salva mostra a validação e a prévia 3D ao lado das fotos, sem gastar cota da IA.</p>
+      <div class="salvos" id="lista-salvos"></div>
+    </section>
+
+    <!-- 1. Foto -->
+    <section class="etapa" id="etapa-foto">
+      <div class="etapa-cab"><span class="n">1</span><h2>Fotos do boneco</h2></div>
+      <div class="foto-grid">
+        <div class="fotos-col">
+          <label class="soltar" id="soltar" for="arquivo">
+            <span>Arraste até 5 fotos do <strong>mesmo boneco</strong> ou <u>escolha os arquivos</u><br>
+            <small>Frente, lado e costas ajudam a IA a medir a profundidade e achar partes escondidas. JPG, PNG ou WEBP.</small></span>
+            <input id="arquivo" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden>
+          </label>
+          <ul class="miniaturas" id="miniaturas" aria-label="Fotos escolhidas"></ul>
+        </div>
+        <div class="campos">
+          <label for="altura">Altura do amigurumi pronto (cm)</label>
+          <input id="altura" type="number" min="3" max="80" step="0.5" value="15">
+          <label for="observacao">Observação (opcional)</label>
+          <textarea id="observacao" rows="3" placeholder="Ex.: o chapéu é removível; as orelhas são caídas"></textarea>
+          <div class="acoes">
+            <button id="btn-analisar" class="primario" disabled>Analisar foto</button>
+            <button id="btn-exemplo" class="secundario">Usar o urso de exemplo</button>
+          </div>
+          <p class="msg" id="msg-foto" role="status"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Ajuste -->
+    <section class="etapa" id="etapa-ajuste" hidden>
+      <div class="etapa-cab"><span class="n">2</span><h2>Confira as partes</h2></div>
+      <p class="dica">A IA leu estas partes na foto. Corrija o que estiver errado; partes com <span class="chip baixa">confiança baixa</span> merecem mais atenção.</p>
+      <div class="linha-total">
+        <label for="altura-total">Altura total (cm)</label>
+        <input id="altura-total" type="number" min="1" max="200" step="0.5">
+      </div>
+      <div id="partes" class="partes"></div>
+      <div class="acoes">
+        <button id="btn-adicionar" class="secundario">+ Adicionar parte</button>
+        <label class="check"><input id="usar-ia" type="checkbox" checked> IA escreve as partes livres</label>
+        <button id="btn-gerar" class="primario">Gerar receita</button>
+      </div>
+      <ul class="msg erros" id="msg-ajuste" role="status"></ul>
+    </section>
+
+    <!-- 3. Resultado -->
+    <section class="etapa" id="etapa-resultado" hidden>
+      <div class="etapa-cab"><span class="n">3</span><h2 id="titulo-resultado">Receita</h2>
+        <div class="acoes direita">
+          <button id="btn-copiar" class="secundario">Copiar markdown</button>
+          <button id="btn-baixar" class="secundario">Baixar .md</button>
+        </div>
+      </div>
+      <div class="resultado-grid">
+        <div class="palco">
+          <div id="cena" aria-label="Prévia 3D do amigurumi"></div>
+          <p class="legenda">Prévia 3D calculada das próprias carreiras: arraste para girar, role para aproximar.</p>
+          <ul class="fotos-resultado" id="fotos-resultado" aria-label="Fotos do boneco"></ul>
+        </div>
+        <div class="validacao">
+          <h3>Validação</h3>
+          <table><thead><tr><th>Parte</th><th>Origem</th><th>Tentativas</th><th>Situação</th></tr></thead><tbody id="tabela-validacao"></tbody></table>
+          <div id="avisos-montagem"></div>
+          <p class="uso" id="uso"></p>
+        </div>
+      </div>
+      <article class="receita" id="receita"></article>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
