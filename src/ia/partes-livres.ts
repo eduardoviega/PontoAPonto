@@ -10,6 +10,7 @@ import { escolherTecnicas, textoDasTecnicas } from '../tecnicas.ts';
 import type { Tecnica } from '../tecnicas.ts';
 import { instrucaoDe } from '../ops.ts';
 import { validarReceita } from '../validador.ts';
+import { acertarContas } from '../contas.ts';
 import { alvoDaParte } from '../tamanho.ts';
 import type { Resultado } from '../schema-partes.ts';
 import { ErroIA, TEMPERATURA, somarUso, usoZero } from './cliente.ts';
@@ -207,6 +208,8 @@ export interface Tentativa {
   erros: string[];
   /** Falha da chamada (rede, recusa, JSON inválido), quando houve. */
   falha?: string;
+  /** Contas que o código acertou antes de validar (totais e pb soltos). */
+  correcoes?: string[];
 }
 
 export interface ResultadoParteLivre {
@@ -258,7 +261,10 @@ export async function escreverParteLivre(ia: ModeloIA, parte: ParteLivre, tensao
       anterior = valor;
       continue;
     }
-    const receita = montarReceitaIA(parte, lida.valor.carreiras, lida.valor.notas, tensao);
+    // A IA cria, o código calcula: totais e pequenas diferenças de contagem são acertados aqui, não devolvidos à IA.
+    const contas = acertarContas(lida.valor.carreiras);
+    const correcoes = contas.correcoes.length ? { correcoes: contas.correcoes } : {};
+    const receita = montarReceitaIA(parte, contas.carreiras, lida.valor.notas, tensao);
     const erros = validarReceita(receita, parte);
     // Validador de forma: uma parte livre existe justamente porque a forma básica não serve.
     // Se a IA devolver a forma básica sem mudar nada, a resposta não é aceita como "escrita pela IA".
@@ -269,8 +275,11 @@ export async function escreverParteLivre(ia: ModeloIA, parte: ParteLivre, tensao
           'quantas carreiras retas há e onde a peça alarga ou afina, mantendo o tamanho pedido.',
       );
     }
-    tentativas.push({ numero, erros });
-    if (erros.length === 0) return { receita, tentativas, uso, tecnicas: nomesTecnicas };
+    tentativas.push({ numero, erros, ...correcoes });
+    if (erros.length === 0) {
+      if (contas.correcoes.length) receita.notas.push(`O código acertou a contagem de ${contas.correcoes.length} ponto(s) da receita da IA.`);
+      return { receita, tentativas, uso, tecnicas: nomesTecnicas };
+    }
     anterior = valor;
   }
 

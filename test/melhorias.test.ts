@@ -131,9 +131,9 @@ function comDecisor(respostas: unknown[], decidir: (p: PedidoDecisao) => Respost
 test('conferência: a confiança vira probabilidade e a discordância é marcada (sem trocar a forma)', async () => {
   const a = urso();
   const perguntas = perguntasDaAnalise(a);
-  assert.equal(Object.keys(perguntas).length, a.partes.length * 2);
+  assert.equal(Object.keys(perguntas).length, a.partes.length * 3);
   const cabeca = a.partes.find((p) => p.id === 'cabeca')!;
-  const outra = a.partes.find((p) => p.id !== 'cabeca')!;
+  const outra = a.partes.find((p) => p.quantidade === 2)!; // orelhas: o modelo de decisão vai contar 1
   const ia = comDecisor([], () => ({
     respostas: Object.fromEntries(
       a.partes.flatMap((p) => {
@@ -142,6 +142,8 @@ test('conferência: a confiança vira probabilidade e a discordância é marcada
         return [
           [`forma-${p.id}`, { tipo: 'escolha' as const, escolha, probabilidades: { [escolha]: 0.7, [minha]: p.id === 'cabeca' ? 0.2 : 0.7 } }],
           [`aberta-${p.id}`, { tipo: 'simnao' as const, probSim: p.aberto === true || (p.tipo === 'primitiva' && ['cilindro', 'cone'].includes(p.forma) && p.aberto !== false) ? 0.9 : 0.1 }],
+          // A outra parte: o modelo de decisão conta 1 onde a visão leu outra quantidade.
+          [`quantidade-${p.id}`, { tipo: 'escolha' as const, escolha: p.id === outra.id ? '1' : String(Math.min(5, p.quantidade)), probabilidades: { '1': 0.8, [String(Math.min(5, p.quantidade))]: p.id === outra.id ? 0.1 : 0.8 } }],
         ];
       }),
     ),
@@ -153,8 +155,12 @@ test('conferência: a confiança vira probabilidade e a discordância é marcada
   assert.equal(c.conferencia?.forma, 'oval');
   assert.equal(c.tipo === 'primitiva' && c.forma, cabeca.tipo === 'primitiva' && cabeca.forma, 'a forma não muda sozinha');
   assert.ok(c.confianca < 0.3);
-  assert.deepEqual(r.discordancias, ['cabeça']);
-  assert.equal(r.analise.partes.find((p) => p.id === outra.id)!.conferencia?.concorda, true);
+  const o = r.analise.partes.find((p) => p.id === outra.id)!;
+  assert.deepEqual(r.discordancias, ['cabeça', outra.nome]);
+  assert.equal(o.conferencia?.quantidade, 1);
+  assert.equal(o.quantidade, 2, 'a quantidade não muda sozinha');
+  assert.ok(o.confianca < 0.2, 'quantidade improvável derruba a confiança');
+  assert.equal(r.analise.partes.find((p) => p.id === 'braco')!.conferencia?.concorda, true);
   assert.equal(validarAnalise(r.analise).ok, true);
 });
 

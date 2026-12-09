@@ -63,7 +63,10 @@ export interface Conferencia {
   probForma: number;
   /** Probabilidade de a peça terminar aberta (0 a 1). */
   probAberta: number;
-  /** A leitura da IA de visão bate com a do modelo de decisão? */
+  /** Quantas peças iguais o modelo de decisão vê (5 = cinco ou mais) e com que probabilidade. */
+  quantidade?: number;
+  probQuantidade?: number;
+  /** A leitura da IA de visão bate com a do modelo de decisão (forma, final e quantidade)? */
   concorda: boolean;
 }
 

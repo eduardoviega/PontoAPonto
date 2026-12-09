@@ -31,8 +31,8 @@ test('esfera: circunferência máxima é múltiplo de 6 e bate com o diâmetro (
     const m = estimarMedidas(receitaDe('esfera', { diametro: d }));
     assert.equal(m.pontosMax % 6, 0);
     assert.ok(Math.abs(m.diametroMaxCm - d) <= 3 / (Math.PI * 3) + 1e-9, `d=${d} → ${m.diametroMaxCm}`);
-    // nº de carreiras ≈ meio meridiano / altura da carreira
-    const esperado = Math.max(2 * (m.pontosMax / 6) - 1, Math.round((Math.PI * d) / 2 / 0.35));
+    // nº de carreiras ≈ meio meridiano da circunferência feita / altura da carreira − meia carreira (anel e fecho)
+    const esperado = Math.max(2 * (m.pontosMax / 6) - 1, Math.round(m.pontosMax / 3 / 2 / 0.35 - 0.5));
     assert.equal(m.carreiras, esperado, `d=${d}`);
   }
 });

@@ -148,15 +148,27 @@ test('parte livre: receita válida da IA é aceita com origem "ia"', async () =>
   assert.equal(r.uso.chamadas, 1);
 });
 
-test('parte livre: conta errada volta para a IA com a mensagem do validador', async () => {
+test('parte livre: conta pequena errada é acertada pelo código; erro grande volta para a IA', async () => {
   const certa = compacta(variar(gerarEsfera({ diametro: 3.8 }).carreiras));
-  const errada = structuredClone(certa);
-  errada.carreiras[1]!.total = 13;
-  const ia = new IAFalsa([errada, certa]);
-  const r = await escreverParteLivre(ia, orelha);
+  // Total declarado errado e 1 pb a mais: conta, não desenho. O código acerta sem gastar outra chamada.
+  const conta = structuredClone(certa);
+  conta.carreiras[1]!.total = 13;
+  const r = await escreverParteLivre(new IAFalsa([conta]), orelha);
   assert.equal(r.receita.origem, 'ia');
-  assert.equal(r.tentativas.length, 2);
-  assert.match(ia.pedidos[1]!.texto, /Carreira 2: as instruções resultam em 12 pontos, mas o total declarado é 13/);
+  assert.equal(r.tentativas.length, 1);
+  assert.match(r.tentativas[0]!.correcoes!.join(' '), /Carreira 2: total corrigido de 13 para 12/);
+  assert.match(r.receita.notas.at(-1)!, /O código acertou a contagem/);
+
+  // Carreira usando o dobro dos pontos: é erro de desenho, volta para a IA com a mensagem do validador.
+  const errada = structuredClone(certa);
+  const k = errada.carreiras.findIndex((c, i) => i > 0 && c.ops.length === 1 && c.ops[0]!.op === 'pb');
+  const anterior = errada.carreiras[k - 1]!.total;
+  errada.carreiras[k]!.ops = [{ op: 'pb', n: anterior * 2 }];
+  const ia = new IAFalsa([errada, certa]);
+  const r2 = await escreverParteLivre(ia, orelha);
+  assert.equal(r2.receita.origem, 'ia');
+  assert.equal(r2.tentativas.length, 2);
+  assert.match(ia.pedidos[1]!.texto, new RegExp(`as instruções usam ${anterior * 2} pontos, mas a carreira anterior tem ${anterior}`));
 });
 
 test('parte livre: tamanho errado também volta (checagem de tamanho no loop)', async () => {
@@ -182,7 +194,7 @@ test('parte livre: cópia da forma básica volta para a IA; se insistir, fica co
 
 test('parte livre: 3 tentativas erradas → fallback com nota', async () => {
   const errada = compacta(variar(gerarEsfera({ diametro: 3.8 }).carreiras));
-  errada.carreiras[1]!.total = 13;
+  errada.carreiras[3]!.ops = [{ op: 'pb', n: 100 }];
   const ia = new IAFalsa([errada, errada, errada]);
   const r = await escreverParteLivre(ia, orelha);
   assert.equal(r.receita.origem, 'fallback');
@@ -225,4 +237,18 @@ test('lote: arquivo solto = 1 foto; subpasta = um boneco com até 5 fotos; altur
   assert.equal(alturaDoNome('urso-15cm', 10), 15);
   assert.equal(alturaDoNome('coelho 20,5 cm', 10), 20.5);
   assert.equal(alturaDoNome('polvo', 10), 10);
+});
+
+test('contas: pb tirados do fim, totais refeitos, diferença grande fica', async () => {
+  const { acertarContas } = await import('../src/contas.ts');
+  const r = acertarContas([
+    { n: 1, ops: [{ op: 'anel', pontos: 6 }], total: 7, instrucao: '' },
+    { n: 2, ops: [{ op: 'aum', n: 6 }], total: 12, instrucao: '' },
+    { n: 3, ops: [{ op: 'rep', seq: [{ op: 'pb', n: 1 }, { op: 'aum', n: 1 }], vezes: 6 }, { op: 'pb', n: 2 }], total: 18, instrucao: '' },
+    { n: 4, ops: [{ op: 'pb', n: 40 }], total: 40, instrucao: '' },
+  ]);
+  assert.deepEqual(r.carreiras.map((c) => c.total), [6, 12, 18, 40]);
+  assert.deepEqual(r.carreiras[2]!.ops, [{ op: 'rep', seq: [{ op: 'pb', n: 1 }, { op: 'aum', n: 1 }], vezes: 6 }]);
+  assert.match(r.carreiras[2]!.instrucao, /aum/);
+  assert.equal(r.correcoes.length, 2, r.correcoes.join(' | ')); // a carreira 4 (40 de 18) não é tocada
 });

@@ -145,11 +145,19 @@ function diagnosticarParte(p: Parte, projeto: Projeto, bruta: Obj | undefined, p
   let conferencia = 'sem conferência (feita antes das decisões tipadas ou modelo de decisão indisponível)';
   if (p.conferencia) {
     const c = p.conferencia;
-    conferencia = `modelo de decisão: ${c.forma} (${pct(c.probForma)}); aberta ${pct(c.probAberta)} · ${c.concorda ? 'concorda' : 'DISCORDA'}`;
-    if (!c.concorda) add('conferencia', 'leitura', 'alerta', `o modelo de decisão discorda da visão: acha ${c.forma} (${pct(c.probForma)}).`);
+    const qtd = c.quantidade !== undefined ? `; ${c.quantidade === 5 ? '5 ou mais' : c.quantidade} peça(s) (${pct(c.probQuantidade ?? 0)})` : '';
+    conferencia = `modelo de decisão: ${c.forma} (${pct(c.probForma)}); aberta ${pct(c.probAberta)}${qtd} · ${c.concorda ? 'concorda' : 'DISCORDA'}`;
+    const lidaQtd = Math.min(5, p.quantidade);
+    if (c.quantidade !== undefined && c.quantidade !== lidaQtd) {
+      add('conferencia', 'leitura', 'alerta', `a visão contou ${p.quantidade} e o modelo de decisão, ${c.quantidade} (${pct(c.probQuantidade ?? 0)}): confira na foto.`);
+    } else if (!c.concorda) {
+      add('conferencia', 'leitura', 'alerta', `o modelo de decisão discorda da visão: acha ${c.forma} (${pct(c.probForma)}).`);
+    }
   }
   if (p.confianca < 0.4) add('conferencia', 'leitura', 'alerta', `confiança ${pct(p.confianca)}: leitura duvidosa.`);
-  if (p.quantidade > 1 && p.quantidade % 2 === 1) {
+  // Ímpar só vira alerta quando ninguém confirmou a contagem.
+  const contagemConfirmada = p.conferencia?.quantidade !== undefined && p.conferencia.quantidade === Math.min(5, p.quantidade);
+  if (p.quantidade > 1 && p.quantidade % 2 === 1 && !contagemConfirmada) {
     add('visao', 'leitura', 'alerta', `quantidade ${p.quantidade} (ímpar): confira na foto se não é uma peça só, ou um par.`);
   }
 

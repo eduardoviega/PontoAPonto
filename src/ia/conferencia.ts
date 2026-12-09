@@ -19,6 +19,12 @@ const DESCRICAO_FORMA: Record<Forma | 'livre', string> = {
   livre: 'nenhuma dessas formas serve (orelha achatada, asa, topete, forma irregular)',
 };
 
+/** Opções da pergunta de quantidade: "5" vale cinco ou mais. */
+const QUANTIDADES: Record<string, string> = {
+  '1': 'uma peça só', '2': 'duas (um par)', '3': 'três', '4': 'quatro', '5': 'cinco ou mais',
+};
+const faixaQuantidade = (q: number): string => String(Math.min(5, Math.max(1, q)));
+
 /** Abaixo disto, a resposta do modelo de decisão contradiz o final (aberto/fechado) lido pela visão. */
 export const LIMITE_FINAL = 0.3;
 
@@ -42,6 +48,13 @@ export function perguntasDaAnalise(a: AnalisePartes): PedidoDecisao['perguntas']
       instrucoes: `${quem[0]!.toUpperCase()}${quem.slice(1)} é costurada no boneco pela própria abertura (como braço, perna, orelha ou focinho)?`,
       seSim: 'termina aberta e é costurada pela borda',
       seNao: 'é uma peça fechada e cheia, costurada pela superfície',
+    };
+    // Quantidade (melhoria 3 do diagnóstico): a visão errava peças repetidas (rabo de 1 peça lido como 3).
+    perguntas[`quantidade-${p.id}`] = {
+      tipo: 'escolha',
+      instrucoes: `Quantas peças separadas iguais a ${quem} o boneco tem? Conte só as costuradas à parte; ` +
+        'uma peça só com várias pontas (rabo com três pontas, topete com mechas) conta como 1.',
+      opcoes: QUANTIDADES,
     };
   }
   return perguntas;
@@ -69,24 +82,32 @@ export async function conferirAnalise(ia: ModeloIA, analise: AnalisePartes, imag
   const partes = analise.partes.map((p): Parte => {
     const f = r.respostas[`forma-${p.id}`];
     const a = r.respostas[`aberta-${p.id}`];
+    const q = r.respostas[`quantidade-${p.id}`];
     if (f?.tipo !== 'escolha' || a?.tipo !== 'simnao') return p;
+    // A quantidade é opcional: respostas antigas (e provedores que não a devolvem) seguem só com forma e final.
+    const quantidade = q?.tipo === 'escolha' ? Number(q.escolha) : undefined;
+    const pQuantidade = q?.tipo === 'escolha' ? (q.probabilidades[faixaQuantidade(p.quantidade)] ?? 0) : 1;
+    const quantidadeBate = quantidade === undefined || quantidade === Number(faixaQuantidade(p.quantidade));
     const lida = formaLida(p);
     const aberta = abertaLida(p);
     const pForma = f.probabilidades[lida] ?? 0;
     const pFinal = aberta ? a.probSim : 1 - a.probSim;
     // No teste real (09/12/2026) a pergunta do final ficou indecisa (30–55%) mesmo em partes óbvias:
     // só conta como discordância uma contradição forte (< 30%).
-    const concorda = f.escolha === lida && pFinal >= LIMITE_FINAL;
+    const concorda = f.escolha === lida && pFinal >= LIMITE_FINAL && quantidadeBate;
     if (!concorda) discordancias.push(p.nome);
     const arred = (x: number): number => Math.round(x * 100) / 100;
     return {
       ...p,
       // Probabilidade de a forma lida pela visão estar certa (o final só pesa quando contradiz forte).
-      confianca: arred(pFinal >= LIMITE_FINAL ? pForma : pForma * pFinal),
+      // A quantidade lida pesa como o final: só quando o modelo de decisão a acha improvável.
+      confianca: arred((pFinal >= LIMITE_FINAL ? pForma : pForma * pFinal) * (pQuantidade >= LIMITE_FINAL ? 1 : pQuantidade)),
       conferencia: {
         forma: (f.escolha as Forma | 'livre'),
         probForma: arred(f.probabilidades[f.escolha] ?? 0),
         probAberta: arred(a.probSim),
+        ...(quantidade !== undefined && q?.tipo === 'escolha'
+          ? { quantidade, probQuantidade: arred(q.probabilidades[q.escolha] ?? 0) } : {}),
         concorda,
       },
     };

@@ -231,7 +231,9 @@ function conferenciaHTML(p) {
   const minha = p.tipo === 'livre' ? 'livre' : p.forma;
   if (c.concorda) return `<p class="conferencia ok">Modelo de decisão concorda (${Math.round(c.probForma * 100)}% ${esc(c.forma)}).</p>`;
   const forma = c.forma !== minha ? `acha que é ${esc(c.forma)} (${Math.round(c.probForma * 100)}%)` : `concorda com a forma`;
-  return `<p class="conferencia">Modelo de decisão ${forma}; chance de terminar aberta: ${Math.round(c.probAberta * 100)}%. Confira.</p>`;
+  const qtd = c.quantidade !== undefined && c.quantidade !== Math.min(5, p.quantidade)
+    ? `; conta ${c.quantidade === 5 ? '5 ou mais' : c.quantidade} peça(s), não ${p.quantidade} (${Math.round((c.probQuantidade ?? 0) * 100)}%)` : '';
+  return `<p class="conferencia">Modelo de decisão ${forma}${qtd}; chance de terminar aberta: ${Math.round(c.probAberta * 100)}%. Confira.</p>`;
 }
 
 function desenharDetalhes() {

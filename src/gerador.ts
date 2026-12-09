@@ -132,8 +132,13 @@ export function gerarEsfera(dim: Dimensoes, opcoes: OpcoesGerador = {}): PecaGer
   const M = pontosDaCircunferencia(diametro, t);
   const rodadasAumento = M / 6; // inclui o anel
   const rodadasDiminuicao = rodadasAumento - 1;
-  // Meio meridiano (π·D/2) dividido pela altura da carreira = nº total de carreiras.
-  const totalCarreiras = Math.max(rodadasAumento + rodadasDiminuicao, Math.round((Math.PI * diametro) / 2 / t.alturaCarreiraCm));
+  // Meio meridiano dividido pela altura da carreira = nº total de carreiras. O meridiano sai da circunferência que a
+  // receita tem de fato (M pontos, arredondado para múltiplo de 6), não do diâmetro pedido: com 2,2 cm pedidos e
+  // 18 pontos (1,9 cm), contar pelo pedido punha uma carreira reta a mais e a bolinha ficava alongada.
+  // O anel e o fecho são discos quase planos: juntos rendem meia carreira a menos de meridiano. Com isso a bola de
+  // 18 pontos fica com 8 carreiras (6,12,18,18,18,18,12,6), como nas receitas usuais, e não 9.
+  const meridiano = M / t.pontosPorCm / 2;
+  const totalCarreiras = Math.max(rodadasAumento + rodadasDiminuicao, Math.round(meridiano / t.alturaCarreiraCm - 0.5));
 
   const b = new Construtor();
   b.adicionar([{ op: 'anel', pontos: 6 }]);

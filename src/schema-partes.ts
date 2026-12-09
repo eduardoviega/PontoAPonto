@@ -67,7 +67,10 @@ export const SCHEMA_ANALISE = {
             type: 'object',
             required: ['forma', 'probForma', 'probAberta', 'concorda'],
             additionalProperties: false,
-            properties: { forma: { enum: [...FORMAS, 'livre'] }, probForma: fracao, probAberta: fracao, concorda: { type: 'boolean' } },
+            properties: {
+              forma: { enum: [...FORMAS, 'livre'] }, probForma: fracao, probAberta: fracao,
+              quantidade: { type: 'integer', minimum: 1, maximum: 5 }, probQuantidade: fracao, concorda: { type: 'boolean' },
+            },
           },
           dimensoesCm: {
             type: 'object',
@@ -217,7 +220,9 @@ export function validarAnalise(dado: unknown): Resultado<AnalisePartes> {
     }
     if (p.conferencia !== undefined) {
       const c = p.conferencia;
-      if (!ehObjeto(c) || !(ehForma(c.forma) || c.forma === 'livre') || !ehFracao(c.probForma) || !ehFracao(c.probAberta) || typeof c.concorda !== 'boolean') {
+      if (!ehObjeto(c) || !(ehForma(c.forma) || c.forma === 'livre') || !ehFracao(c.probForma) || !ehFracao(c.probAberta) || typeof c.concorda !== 'boolean' ||
+        (c.quantidade !== undefined && !(Number.isInteger(c.quantidade) && (c.quantidade as number) >= 1 && (c.quantidade as number) <= 5)) ||
+        (c.probQuantidade !== undefined && !ehFracao(c.probQuantidade))) {
         erros.push(`${r}: conferencia inválida.`);
       }
     }
