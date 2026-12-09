@@ -15,6 +15,8 @@ import type { Montagem } from './montagem.ts';
 import { montarPrevia } from './previa.ts';
 import type { Previa } from './previa.ts';
 import { livroDeReceitas } from './texto.ts';
+import { diagnosticar } from './diagnostico.ts';
+import type { Diagnostico } from './diagnostico.ts';
 
 export interface RelatorioParte {
   parteId: string;
@@ -36,6 +38,8 @@ export interface Projeto {
   previa: Previa;
   markdown: string;
   uso: Uso;
+  /** Onde a fidelidade se perde, etapa por etapa (sem IA). */
+  diagnostico?: Diagnostico;
 }
 
 export interface OpcoesProjeto {
@@ -43,6 +47,8 @@ export interface OpcoesProjeto {
   ia?: ModeloIA;
   tensao?: Tensao;
   titulo?: string;
+  /** Resposta bruta da visão, para o diagnóstico separar o que a IA disse do que a conversão fez. */
+  bruta?: unknown;
   /** Chamado ao terminar cada parte (para mostrar progresso). */
   aoTerminarParte?: (r: RelatorioParte) => void;
 }
@@ -89,7 +95,9 @@ export async function gerarProjeto(analise: AnalisePartes, opcoes: OpcoesProjeto
     '',
   ].join('\n');
 
-  return { titulo, receitas, relatorio, montagem, previa: montarPrevia(analise.partes, receitas, detalhes), markdown, uso };
+  const projeto: Projeto = { titulo, receitas, relatorio, montagem, previa: montarPrevia(analise.partes, receitas, detalhes), markdown, uso };
+  projeto.diagnostico = diagnosticar(analise, projeto, opcoes.bruta);
+  return projeto;
 }
 
 function relatorioDe(p: Parte, receita: Receita, tentativas: Tentativa[], tecnicas?: string[]): RelatorioParte {

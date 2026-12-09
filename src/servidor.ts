@@ -164,7 +164,7 @@ export function criarServidor(ia: ModeloIA | undefined) {
         const v = validarAnalise(c.analise);
         if (!v.ok) throw new ErroHTTP(422, 'As partes têm problemas. Corrija e tente de novo.', v.erros);
         const usarIA = c.usarIA !== false && !!ia;
-        const projeto = await gerarProjeto(v.valor, usarIA && ia ? { ia } : {});
+        const projeto = await gerarProjeto(v.valor, { ...(usarIA && ia ? { ia } : {}), ...(c.bruta ? { bruta: c.bruta } : {}) });
         return responder(res, 200, { ...projeto, usouIA: usarIA });
       }
       if (req.method === 'GET' && url.pathname === '/api/salvos') return responder(res, 200, listarSalvos());

@@ -250,6 +250,8 @@ export interface ResultadoVisao {
   uso: Uso;
   /** Conferência com o modelo de decisão (quando o provedor tem um). */
   conferencia?: { feita: true; discordancias: string[] } | { feita: false; motivo: string };
+  /** Resposta da IA como veio (mm, %, graus), antes da conversão: o diagnóstico compara as duas. */
+  bruta?: unknown;
 }
 
 export interface EntradaVisao {
@@ -308,7 +310,7 @@ export async function analisarFoto(ia: ModeloIA, e: EntradaVisao): Promise<Resul
     uso = somarUso(uso, r.uso);
     const v = validarAnalise(converterRespostaVisao(r.valor, e.alturaTotalCm));
     if (v.ok) {
-      const resultado: ResultadoVisao = { analise: v.valor, tentativas: tentativa, errosPorTentativa, uso };
+      const resultado: ResultadoVisao = { analise: v.valor, tentativas: tentativa, errosPorTentativa, uso, bruta: r.valor };
       if (e.conferir === false || !ia.decidir) return resultado;
       try {
         const c = await conferirAnalise(ia, v.valor, e.imagens);

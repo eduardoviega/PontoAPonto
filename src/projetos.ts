@@ -15,6 +15,7 @@ import type { AnalisePartes } from './tipos.ts';
 import { validarAnalise } from './schema-partes.ts';
 import { gerarProjeto } from './pipeline.ts';
 import { montarPrevia } from './previa.ts';
+import { diagnosticar } from './diagnostico.ts';
 import type { Projeto } from './pipeline.ts';
 import { modeloDoAmbiente, modelosUsados } from './ia/cliente.ts';
 import { listarBonecos } from './lote-visao.ts';
@@ -34,6 +35,8 @@ export interface ProjetoSalvo {
   fotos: string[];
   analise: AnalisePartes;
   projeto: Projeto;
+  /** Resposta bruta da visão (só ao ler; vem de resultados/visao/<nome>.bruta.json). */
+  bruta?: unknown;
 }
 
 /** Análises disponíveis (exemplos e as geradas pelas fotos), por nome do boneco. */
@@ -81,6 +84,10 @@ export function lerProjetoSalvo(nome: string, pasta: string = PASTA_PROJETOS): P
   const salvo = JSON.parse(readFileSync(arquivo, 'utf8')) as ProjetoSalvo;
   // A prévia 3D é recalculada das receitas salvas: melhorias na prévia valem para projetos antigos, sem chamar a IA.
   salvo.projeto.previa = montarPrevia(salvo.analise.partes, salvo.projeto.receitas, salvo.analise.detalhes ?? []);
+  // O diagnóstico também é recalculado, com a resposta bruta da visão quando ela foi guardada.
+  const arqBruta = join(RAIZ, 'resultados', 'visao', `${nome}.bruta.json`);
+  salvo.bruta = existsSync(arqBruta) ? JSON.parse(readFileSync(arqBruta, 'utf8')) : undefined;
+  salvo.projeto.diagnostico = diagnosticar(salvo.analise, salvo.projeto, salvo.bruta);
   return salvo;
 }
 

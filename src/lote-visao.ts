@@ -127,6 +127,8 @@ if (ehPrincipal(import.meta.url)) {
       const r = await analisarFoto(ia, { imagens, alturaTotalCm: altura });
       usoTotal = somarUso(usoTotal, r.uso);
       writeFileSync(join(saida, `${b.nome}.partes.json`), JSON.stringify(r.analise, null, 2));
+      // Resposta da IA antes da conversão, para o diagnóstico por etapa.
+      writeFileSync(join(saida, `${b.nome}.bruta.json`), JSON.stringify(r.bruta, null, 2));
       const ps = r.analise.partes;
       const conf = ps.reduce((t, p) => t + p.confianca, 0) / ps.length;
       const baixas = ps.filter((p) => p.confianca < 0.6).length;

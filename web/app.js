@@ -130,6 +130,7 @@ $('btn-analisar').addEventListener('click', async () => {
     $('msg-foto').textContent = `Encontrei ${r.analise.partes.length} partes${nDet ? ` e ${nDet} detalhe(s)` : ''}` +
       (r.tentativas > 1 ? ` (precisei de ${r.tentativas} tentativas).` : '.') + conf;
     abrirAjuste(r.analise);
+    estado.bruta = r.bruta; // vai junto ao gerar a receita, para o diagnóstico por etapa
   } catch (e) {
     $('msg-foto').className = 'msg erro';
     $('msg-foto').textContent = e.message;
@@ -153,6 +154,7 @@ $('btn-exemplo').addEventListener('click', async () => {
 
 function abrirAjuste(analise) {
   estado.analise = structuredClone(analise);
+  estado.bruta = undefined;
   $('altura-total').value = analise.alturaTotalCm;
   $('etapa-ajuste').hidden = false;
   desenharPartes();
@@ -360,7 +362,7 @@ $('btn-gerar').addEventListener('click', async () => {
   $('msg-ajuste').innerHTML = $('usar-ia').checked && estado.analise.partes.some((p) => p.tipo === 'livre')
     ? '<li style="color:var(--muted)">A IA está escrevendo as partes livres e o validador está conferindo…</li>' : '';
   try {
-    estado.projeto = await api('/api/receita', { analise: analiseParaEnvio(), usarIA: $('usar-ia').checked });
+    estado.projeto = await api('/api/receita', { analise: analiseParaEnvio(), usarIA: $('usar-ia').checked, bruta: estado.bruta });
     $('msg-ajuste').innerHTML = '';
     mostrarResultado(estado.projeto, estado.fotos.map((f) => f.url));
   } catch (e) {
@@ -395,8 +397,37 @@ function mostrarResultado(p, fotos = []) {
     : 'Nenhuma chamada à IA nesta receita.';
   $('receita').innerHTML = markdownParaHTML(p.markdown);
   desenharCena(p.previa);
+  desenharDiagnostico(p.diagnostico);
   $('etapa-resultado').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
+
+const NOMES_FALHA = { leitura: 'leitura', representacao: 'representação', calculo: 'cálculo', posicao: 'posição' };
+const ETAPAS_DIAG = ['visao', 'conversao', 'conferencia', 'receita', 'previa'];
+
+function desenharDiagnostico(d) {
+  $('bloco-diagnostico').hidden = !d;
+  if (!d) return;
+  $('diag-resumo').innerHTML = Object.entries(d.alertas)
+    .map(([tipo, n]) => `<span class="falha ${tipo}">${n} de ${NOMES_FALHA[tipo]}</span>`).join(' ');
+  $('diag-bruta').textContent = d.brutaDisponivel ? ''
+    : 'A resposta bruta da visão não foi guardada para este boneco: a coluna 1 fica vazia e as perdas da conversão não aparecem. Rode a visão de novo para ter as duas.';
+  $('tabela-diagnostico').innerHTML = d.linhas.map((l) => `
+    <tr data-id="${esc(l.id)}">
+      <td>${esc(l.nome)}<small>${l.categoria} · ${esc(l.id)}</small></td>
+      ${ETAPAS_DIAG.map((et) => `<td>${esc(l.etapas[et])}${l.achados.filter((a) => a.etapa === et)
+        .map((a) => `<div class="achado ${a.tipo} ${a.gravidade}"><b>${NOMES_FALHA[a.tipo]}</b>${a.gravidade === 'info' ? ' (info)' : ''}: ${esc(a.texto)}</div>`).join('')}</td>`).join('')}
+    </tr>`).join('');
+}
+
+$('tabela-diagnostico').addEventListener('click', (e) => {
+  const tr = e.target.closest('tr[data-id]');
+  if (!tr) return;
+  const ja = tr.classList.contains('selecionada');
+  for (const x of $('tabela-diagnostico').querySelectorAll('tr.selecionada')) x.classList.remove('selecionada');
+  if (!ja) tr.classList.add('selecionada');
+  destacar(ja ? null : tr.dataset.id);
+  if (!ja) $('cena').scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
 
 $('btn-copiar').addEventListener('click', async () => {
   try {
@@ -508,6 +539,7 @@ function desenharCena(previa) {
         malha.scale.set(peca.escalaXZ[0], 1, peca.escalaXZ[1]);
         malha.quaternion.setFromUnitVectors(cima, new THREE.Vector3(...inst.eixo).normalize());
         malha.position.set(...inst.origem);
+        malha.userData.id = peca.parteId;
         grupo.add(malha);
         malha.updateMatrixWorld();
         caixaLimites.expandByObject(malha);
@@ -527,17 +559,56 @@ function desenharCena(previa) {
       malha.quaternion.setFromUnitVectors(cima, eixo);
       malha.position.set(...inst.origem);
       if (!olho) malha.position.addScaledVector(eixo, d.espessura / 2);
+      malha.userData.id = d.id;
       grupo.add(malha);
     }
   }
   const centro = caixaLimites.getCenter(new THREE.Vector3());
   const raio = Math.max(previa.raioCena, caixaLimites.getSize(new THREE.Vector3()).length() / 2);
+  cena3d.centro = centro;
+  cena3d.raio = raio;
   controles.target.copy(centro);
   camera.position.set(centro.x + raio * 1.4, centro.y + raio * 0.6, centro.z + raio * 2.6);
   camera.near = raio / 50;
   camera.far = raio * 20;
   camera.updateProjectionMatrix();
+  $('btn-mostrar-tudo').hidden = true;
 }
+
+/** Vistas fixas, para comparar com as fotos (frente = +z; lado = à direita de quem olha, +x). */
+const VISTAS = { frente: [0, 0.15, 2.8], lado: [2.8, 0.15, 0], costas: [0, 0.15, -2.8], cima: [0, 2.8, 0.01] };
+
+function mudarVista(nome) {
+  if (!cena3d?.centro) return;
+  const [x, y, z] = VISTAS[nome];
+  const { camera, controles, centro, raio } = cena3d;
+  controles.target.copy(centro);
+  camera.position.set(centro.x + x * raio, centro.y + y * raio, centro.z + z * raio);
+  camera.updateProjectionMatrix();
+}
+
+/** Deixa só um elemento opaco (o resto quase transparente); null mostra tudo. */
+function destacar(id) {
+  if (!cena3d) return;
+  cena3d.grupo.traverse((o) => {
+    if (!o.isMesh) return;
+    const apagar = id !== null && o.userData.id !== id;
+    o.material.transparent = apagar;
+    o.material.opacity = apagar ? 0.12 : 1;
+    o.material.depthWrite = !apagar;
+    o.material.needsUpdate = true;
+  });
+  $('btn-mostrar-tudo').hidden = id === null;
+}
+
+document.querySelector('.vistas').addEventListener('click', (e) => {
+  const v = e.target.dataset.vista;
+  if (!v) return;
+  if (v === 'todos') {
+    destacar(null);
+    for (const x of $('tabela-diagnostico').querySelectorAll('tr.selecionada')) x.classList.remove('selecionada');
+  } else mudarVista(v);
+});
 
 // ?demo abre direto com o urso de exemplo e a receita gerada (útil na apresentação).
 // ---------------------------------------------------------------------------
@@ -573,6 +644,7 @@ $('lista-salvos').addEventListener('click', async (e) => {
       const s = await api(`/api/salvos/${encodeURIComponent(ver)}`);
       estado.projeto = s.projeto;
       estado.analise = s.analise;
+      estado.bruta = s.bruta;
       mostrarResultado(s.projeto, s.fotos.map((f) => `/fotos/${f.split('/').map(encodeURIComponent).join('/')}`));
     } else {
       abrirAjuste(await api(`/api/salvos/${encodeURIComponent(ajustar)}/analise`));
@@ -593,6 +665,7 @@ iniciar().then(async () => {
       const s = await api(`/api/salvos/${encodeURIComponent(ver)}`);
       estado.projeto = s.projeto;
       estado.analise = s.analise;
+      estado.bruta = s.bruta;
       mostrarResultado(s.projeto, s.fotos.map((f) => `/fotos/${f.split('/').map(encodeURIComponent).join('/')}`));
     } catch (e) {
       $('msg-foto').className = 'msg erro';
