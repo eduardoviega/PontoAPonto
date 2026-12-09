@@ -3,7 +3,7 @@
 // - validarAnalise: mesma regra em código + o que JSON Schema não expressa
 //   (ids únicos, referência de `presaEm`, comprimento ≥ largura do oval).
 
-import { DIMENSOES_POR_FORMA, FORMAS, MATERIAIS_DETALHE } from './tipos.ts';
+import { DIMENSOES_POR_FORMA, DIRECOES, FORMAS, FORMAS_DETALHE, MATERIAIS_DETALHE } from './tipos.ts';
 import type { AnalisePartes, Dimensoes, Forma } from './tipos.ts';
 
 const medida = { type: 'number', exclusiveMinimum: 0, maximum: 200 } as const;
@@ -21,6 +21,7 @@ const POSICAO = {
       type: 'number', minimum: 0, maximum: 360,
       description: 'Visto de cima: 0 = frente, 90 = à direita de quem olha, 180 = costas, 270 = à esquerda de quem olha.',
     },
+    direcao: { enum: DIRECOES, description: 'Para onde a ponta solta aponta; "superficie" = perpendicular à superfície.' },
   },
 } as const;
 
@@ -117,7 +118,22 @@ export const SCHEMA_ANALISE = {
           material: { enum: MATERIAIS_DETALHE },
           cor: { type: 'string', minLength: 1 },
           quantidade: { type: 'integer', minimum: 1, maximum: 20 },
-          tamanhoCm: medida,
+          tamanhoCm: { ...medida, description: 'Medida maior: diâmetro do círculo ou comprimento do oval, linha, arco ou V.' },
+          forma: { enum: FORMAS_DETALHE },
+          larguraCm: { ...medida, description: 'Medida menor: largura do oval ou espessura do traço.' },
+          rotacaoGraus: { type: 'number', minimum: -180, maximum: 360, description: 'Giro no plano, anti-horário visto de frente.' },
+          camadas: {
+            type: 'array', maxItems: 3,
+            items: {
+              type: 'object', required: ['cor', 'tamanhoRel', 'dx', 'dy'], additionalProperties: false,
+              properties: {
+                cor: { type: 'string', minLength: 1 },
+                tamanhoRel: { type: 'number', exclusiveMinimum: 0, maximum: 1 },
+                dx: { type: 'number', minimum: -0.5, maximum: 0.5 },
+                dy: { type: 'number', minimum: -0.5, maximum: 0.5 },
+              },
+            },
+          },
           posicao: POSICAO,
         },
       },
@@ -135,7 +151,7 @@ const CAMPOS_PARTE = new Set([
   'id', 'nome', 'tipo', 'forma', 'descricao', 'formaMaisProxima', 'cor', 'quantidade', 'aberto', 'dimensoesCm', 'posicao', 'confianca',
   'achatada', 'faixas', 'conferencia',
 ]);
-const CAMPOS_DETALHE = new Set(['id', 'nome', 'material', 'cor', 'quantidade', 'tamanhoCm', 'posicao']);
+const CAMPOS_DETALHE = new Set(['id', 'nome', 'material', 'cor', 'quantidade', 'tamanhoCm', 'forma', 'larguraCm', 'rotacaoGraus', 'camadas', 'posicao']);
 const ehFracao = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
 
 /** `posicao` de uma parte ou detalhe: presaEm, local e, opcionalmente, alturaRel e anguloGraus. */
@@ -144,7 +160,8 @@ function errosPosicao(pos: unknown, r: string): string[] {
     return [`${r}: posicao deve ter "presaEm" (id ou null) e "local" (texto).`];
   }
   const erros: string[] = [];
-  for (const k of Object.keys(pos)) if (!['presaEm', 'local', 'alturaRel', 'anguloGraus'].includes(k)) erros.push(`${r}: posicao tem campo desconhecido "${k}".`);
+  for (const k of Object.keys(pos)) if (!['presaEm', 'local', 'alturaRel', 'anguloGraus', 'direcao'].includes(k)) erros.push(`${r}: posicao tem campo desconhecido "${k}".`);
+  if (pos.direcao !== undefined && !(DIRECOES as readonly unknown[]).includes(pos.direcao)) erros.push(`${r}: posicao.direcao deve ser um de ${DIRECOES.join(', ')}.`);
   if (pos.alturaRel !== undefined && !ehFracao(pos.alturaRel)) erros.push(`${r}: posicao.alturaRel deve estar entre 0 (base) e 1 (topo).`);
   if (pos.anguloGraus !== undefined && !(typeof pos.anguloGraus === 'number' && pos.anguloGraus >= 0 && pos.anguloGraus <= 360)) {
     erros.push(`${r}: posicao.anguloGraus deve estar entre 0 e 360.`);
@@ -270,6 +287,20 @@ export function validarAnalise(dado: unknown): Resultado<AnalisePartes> {
           erros.push(`${r}: quantidade deve ser inteiro entre 1 e 20.`);
         }
         if (!ehMedida(d.tamanhoCm)) erros.push(`${r}: tamanhoCm deve ser um número positivo.`);
+        if (d.forma !== undefined && !(FORMAS_DETALHE as readonly unknown[]).includes(d.forma)) erros.push(`${r}: forma deve ser um de ${FORMAS_DETALHE.join(', ')}.`);
+        if (d.larguraCm !== undefined && !ehMedida(d.larguraCm)) erros.push(`${r}: larguraCm deve ser um número positivo.`);
+        if (d.rotacaoGraus !== undefined && !(typeof d.rotacaoGraus === 'number' && d.rotacaoGraus >= -180 && d.rotacaoGraus <= 360)) {
+          erros.push(`${r}: rotacaoGraus deve estar entre −180 e 360.`);
+        }
+        if (d.camadas !== undefined) {
+          if (!Array.isArray(d.camadas) || d.camadas.length > 3) erros.push(`${r}: camadas deve ser uma lista de até 3.`);
+          else d.camadas.forEach((c: unknown, j: number) => {
+            const ok = ehObjeto(c) && typeof c.cor === 'string' && c.cor.trim() !== '' && typeof c.tamanhoRel === 'number' && c.tamanhoRel > 0 && c.tamanhoRel <= 1 &&
+              typeof c.dx === 'number' && Math.abs(c.dx) <= 0.5 && typeof c.dy === 'number' && Math.abs(c.dy) <= 0.5 &&
+              Object.keys(c).every((k) => ['cor', 'tamanhoRel', 'dx', 'dy'].includes(k));
+            if (!ok) erros.push(`${r}: camadas[${j}] precisa de cor, tamanhoRel (0–1), dx e dy (−0,5 a 0,5).`);
+          });
+        }
         erros.push(...errosPosicao(d.posicao, r));
         const alvo = ehObjeto(d.posicao) ? d.posicao.presaEm : null;
         if (typeof alvo !== 'string' || !ids.has(alvo)) erros.push(`${r}: um detalhe precisa estar preso numa parte (presaEm com o id da parte).`);

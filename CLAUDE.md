@@ -48,6 +48,9 @@ A abordagem "só prompt" entra apenas como comparação na apresentação.
   posição em números (`alturaRel` 0–1, `anguloGraus` 0 = frente, 90 = direita de quem olha); `achatada` e `detalhes`
   (olho de segurança, bordado, feltro, botão); cor por carreira (`faixas` → `Carreira.cor`, metros por cor);
   base de técnicas em `tecnicas/*.md` (RAG por palavras, máx. 2 por parte livre). Análises antigas não têm esses campos.
+- Diagnóstico por etapa (`src/diagnostico.ts`, 09/12/2026): classifica onde a fidelidade se perde (leitura,
+  representação, cálculo, posição). Detalhes têm forma/largura/rotação/camadas e peças presas têm `direcao`
+  (melhoria 1 do diagnóstico); análises antigas são completadas por dedução em `src/detalhes.ts`.
 - Fotos: a interface reduz no navegador; o lote reduz com `sharp` (1600 px, JPEG).
 - Cota do Gemini gratuito: 20 pedidos/dia POR MODELO. Reserva automática entre 6 modelos (`MODELOS_GEMINI_RESERVA`,
   decidido em 08/12/2026), uso em `resultados/.cota-gemini.json`; o lote é retomável.

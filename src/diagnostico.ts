@@ -14,6 +14,7 @@ import type { Projeto } from './pipeline.ts';
 import type { PecaPrevia, Vec3 } from './previa.ts';
 import { corParaHex } from './previa.ts';
 import { dimensoesDeCalculo } from './gerador.ts';
+import { completarDetalhe, descreverFormato, formaPeloNome } from './detalhes.ts';
 
 export const ETAPAS = ['visao', 'conversao', 'conferencia', 'receita', 'previa'] as const;
 export type Etapa = (typeof ETAPAS)[number];
@@ -80,14 +81,13 @@ const NOME_ANGULO = (a: number): string => {
 
 /** "preto e branco", "preto/branco", "azul, branco" → mais de uma cor num campo de cor só. */
 const COR_COMPOSTA = /\s(e|com)\s|[\/,+&]/i;
-/** Detalhes que quase nunca são redondos: o 3D (e o formato) só sabem desenhar disco. */
-const NAO_REDONDO = /boca|sorriso|sobrancelh|listra|linha|dente|bigode|risco|faixa|cilio|cílio|costura|contorno|mancha|bochecha|ruga|letra|desenho/i;
 
 function textoPosicao(p: Pick<Parte, 'posicao'>): string {
   const pos = p.posicao;
   if (pos.presaEm === null) return 'peça principal';
   const num = pos.alturaRel !== undefined ? ` · altura ${pct(pos.alturaRel)}, ${pos.anguloGraus ?? 0}° (${NOME_ANGULO(pos.anguloGraus ?? 0)})` : '';
-  return `em ${pos.presaEm}, "${pos.local}"${num}`;
+  const dir = pos.direcao && pos.direcao !== 'superficie' ? ` · aponta: ${pos.direcao}` : '';
+  return `em ${pos.presaEm}, "${pos.local}"${num}${dir}`;
 }
 
 /** Medidas que a peça 3D deveria ter, a partir da parte (forma mais próxima nas livres). */
@@ -195,12 +195,15 @@ function diagnosticarParte(p: Parte, projeto: Projeto, bruta: Obj | undefined, p
       const destino = porId.get(p.posicao.presaEm);
       // A ponta solta (−eixo) de uma peça presa embaixo (perna, rabo) quase sempre pende ou apoia no chão.
       const naoPende = peca.instancias.some((i) => -i.eixo[1] > -0.6);
-      if (aberta && naoPende && (p.posicao.alturaRel ?? 0.5) <= 0.35) {
-        add('previa', 'representacao', 'alerta',
-          `peça aberta presa embaixo (${pct(p.posicao.alturaRel ?? 0.5)}) que não pende: o formato guarda onde ela encosta, ` +
-          `não para onde aponta, e o 3D usa a perpendicular da superfície. Se na foto ela pende ou sobe, é isso.`);
+      const temDirecao = p.posicao.direcao !== undefined && p.posicao.direcao !== 'superficie';
+      if (temDirecao) {
+        direcao += ` · direção pedida: ${p.posicao.direcao}`;
+      } else if (aberta && naoPende && (p.posicao.alturaRel ?? 0.5) <= 0.35) {
+        add('previa', 'leitura', 'alerta',
+          `peça aberta presa embaixo (${pct(p.posicao.alturaRel ?? 0.5)}) sem direção: sai perpendicular à superfície e não pende. ` +
+          `Se na foto ela pende ou sobe, falta a "direcao" (a visão não deu; dá para escolher na tela de ajuste).`);
       } else if (aberta) {
-        add('previa', 'representacao', 'info', 'a direção da peça é deduzida da superfície (o formato não tem campo de direção).');
+        add('previa', 'posicao', 'info', 'sem direção: a peça sai perpendicular à superfície.');
       }
       if (destino && peca.instancias.length > 1 && p.quantidade !== peca.instancias.length) {
         add('previa', 'posicao', 'info', `${peca.instancias.length} cópias no 3D para quantidade ${p.quantidade}.`);
@@ -223,16 +226,22 @@ function diagnosticarDetalhe(d: Detalhe, projeto: Projeto, bruta: Obj | undefine
     achados.push({ etapa, tipo, gravidade, texto });
   };
   const visao = bruta
-    ? `${bruta.material} ${bruta.cor} ×${bruta.quantidade} · ${bruta.tamanhoMm} mm · em ${bruta.presaEm} ${bruta.alturaPct}%/${bruta.anguloGraus}° ("${bruta.local}")`
+    ? `${bruta.material} ${bruta.forma ?? '(sem forma)'} ${bruta.cor}${Array.isArray(bruta.camadas) && bruta.camadas.length ? ` + ${bruta.camadas.map((x) => (ehObj(x) ? x.cor : '?')).join(', ')}` : ''}` +
+      ` ×${bruta.quantidade} · ${bruta.tamanhoMm}${bruta.larguraMm ? ` × ${bruta.larguraMm}` : ''} mm${bruta.rotacaoGraus ? ` · giro ${bruta.rotacaoGraus}°` : ''}` +
+      ` · em ${bruta.presaEm} ${bruta.alturaPct}%/${bruta.anguloGraus}° ("${bruta.local}")`
     : 'resposta bruta não guardada';
-  const conversao = `${d.material} ${d.cor} ×${d.quantidade} · ${cm(d.tamanhoCm)} · ${textoPosicao(d)}`;
+  const conversao = `${d.material} ${d.forma ?? '(sem formato)'} ${d.cor}${d.camadas?.length ? ` + ${d.camadas.map((x) => x.cor).join(', ')}` : ''}` +
+    ` ×${d.quantidade} · ${cm(d.tamanhoCm)}${d.larguraCm ? ` × ${cm(d.larguraCm)}` : ''}${d.rotacaoGraus ? ` · giro ${d.rotacaoGraus}°` : ''} · ${textoPosicao(d)}`;
 
-  if (COR_COMPOSTA.test(d.cor)) {
-    add('conversao', 'representacao', 'alerta',
-      `a cor "${d.cor}" tem mais de uma cor, mas o detalhe guarda uma só: o 3D pintou de ${corParaHex(d.cor)}.`);
+  const c = completarDetalhe(d);
+  // O que o código deduziu (análise sem formato ou com cor composta) é suposição: aparece como info.
+  for (const deducao of c.deducoes) add('conversao', 'representacao', 'info', `${deducao} (a análise não dizia).`);
+  if (d.camadas?.length === undefined && COR_COMPOSTA.test(d.cor) && c.camadas.length === 0) {
+    add('conversao', 'representacao', 'alerta', `a cor "${d.cor}" parece ter mais de uma cor, mas não deu para separar: o 3D pintou de ${corParaHex(d.cor)}.`);
   }
-  if (NAO_REDONDO.test(`${d.nome} ${d.id}`)) {
-    add('conversao', 'representacao', 'alerta', `"${d.nome}" não é redondo, mas o detalhe não tem formato: vira disco de ${cm(d.tamanhoCm)}.`);
+  const pelaPalavra = formaPeloNome(`${d.nome} ${d.id}`);
+  if (d.forma !== undefined && d.forma !== pelaPalavra && pelaPalavra !== 'circulo' && d.forma === 'circulo') {
+    add('visao', 'leitura', 'alerta', `a visão disse "círculo" para "${d.nome}", que costuma ser ${pelaPalavra}: confira na foto.`);
   }
   const destino = d.posicao.presaEm ? porId.get(d.posicao.presaEm) : undefined;
   if (destino) {
@@ -247,9 +256,9 @@ function diagnosticarDetalhe(d: Detalhe, projeto: Projeto, bruta: Obj | undefine
   const det = projeto.previa.detalhes.find((x) => x.id === d.id);
   let previa = 'não aparece no 3D';
   if (det) {
-    const forma = det.material === 'olho-de-seguranca' ? 'meia esfera' : 'disco';
+    const forma = det.material === 'olho-de-seguranca' && c.forma === 'circulo' ? `meia esfera de ${cm(c.tamanhoCm)}` : descreverFormato(c);
     const viradas = [...new Set(det.instancias.map((i) => direcaoEmPalavras(i.eixo)))].join(' | ');
-    previa = `${det.instancias.length} × ${forma} de ${cm(det.raio * 2)} na cor ${det.cor} · virado para: ${viradas}`;
+    previa = `${det.instancias.length} × ${forma} · cor ${det.cor}${det.camadas.length ? ` + ${det.camadas.map((x) => x.cor).join(', ')}` : ''} · virado para: ${viradas}`;
     if (d.posicao.alturaRel === undefined) add('previa', 'posicao', 'info', `posição lida do texto "${d.posicao.local}" (aproximada).`);
   }
   return {

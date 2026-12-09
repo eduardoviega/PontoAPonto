@@ -7,6 +7,7 @@ import type { Detalhe, Parte, Receita } from './tipos.ts';
 import { estimarMedidas } from './medidas.ts';
 import type { ModeloIA, Uso } from './ia/cliente.ts';
 import { TEMPERATURA, usoZero } from './ia/cliente.ts';
+import { completarDetalhe, descreverFormato } from './detalhes.ts';
 
 /** Abertura maior que esta fração da circunferência máxima da parte de destino não assenta direito. */
 export const FRACAO_MAX_ABERTURA = 0.8;
@@ -108,16 +109,18 @@ export function planejarMontagem(partes: readonly Parte[], receitas: readonly Re
 const mmOuCm = (d: Detalhe): string => (d.tamanhoCm < 2 ? `${Math.round(d.tamanhoCm * 10)} mm` : `${cm(d.tamanhoCm)} cm`);
 
 /** Passo de um detalhe (olho, bordado, feltro, botão) sobre a parte de destino. */
-function passoDetalhe(d: Detalhe, destino: string): string {
+function passoDetalhe(bruto: Detalhe, destino: string): string {
+  const d = completarDetalhe(bruto);
   const onde = `n${artigo(destino)} ${destino}${d.posicao.local ? ` (${d.posicao.local})` : ''}`;
   const qtd = d.quantidade > 1 ? `${d.quantidade} ` : '';
+  const camadas = d.camadas.length ? ` Por cima, ${d.material === 'bordado' ? 'borde' : 'aplique'} ${d.camadas.map((c) => `um ponto ${c.cor}`).join(' e ')} (brilho/pupila).` : '';
   switch (d.material) {
     case 'olho-de-seguranca':
       return `Antes de encher ${artigo(destino)} ${destino}, encaixe ${qtd ? `os ${qtd}` : 'o '}${d.nome} (olho de segurança ${d.cor} de ${mmOuCm(d)}) ${onde} e trave por dentro.`;
     case 'bordado':
-      return `Borde ${artigo(d.nome)} ${d.nome} com linha ${d.cor} ${onde}, com cerca de ${mmOuCm(d)}.`;
+      return `Borde ${artigo(d.nome)} ${d.nome} com linha ${d.cor} ${onde}: ${descreverFormato(d)}.${camadas}`;
     case 'feltro':
-      return `Recorte ${qtd}${d.nome} em feltro ${d.cor} (cerca de ${mmOuCm(d)}) e costure ou cole ${onde}.`;
+      return `Recorte ${qtd}${d.nome} em feltro ${d.cor} (${descreverFormato(d)}) e costure ou cole ${onde}.${camadas}`;
     case 'botao':
       return `Costure ${qtd ? `os ${qtd}` : 'o '}${d.nome} (botão ${d.cor} de ${mmOuCm(d)}) ${onde}.`;
   }

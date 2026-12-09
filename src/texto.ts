@@ -2,6 +2,7 @@
 
 import type { Carreira, Detalhe, Dimensoes, Receita } from './tipos.ts';
 import { coresDasCarreiras, metrosPorCor } from './cores.ts';
+import { completarDetalhe } from './detalhes.ts';
 
 export const LEGENDA = [
   '**Abreviações:** pb = ponto baixo · aum = aumento (2 pb no mesmo ponto) · ' +
@@ -102,7 +103,9 @@ export function materiaisDosDetalhes(detalhes: readonly Detalhe[]): string[] {
   const porMaterial = new Map<Detalhe['material'], string[]>();
   for (const d of detalhes) {
     const tam = d.material === 'olho-de-seguranca' || d.material === 'botao' ? `${fmt(d.tamanhoCm * 10)} mm` : `~${fmt(d.tamanhoCm)} cm`;
-    const item = d.material === 'bordado' ? `${d.cor} (${d.nome})` : `${d.quantidade} × ${tam} ${d.cor} (${d.nome})`;
+    const c = completarDetalhe(d);
+    const extras = c.camadas.length ? ` + ${c.camadas.map((x) => x.cor).join(', ')}` : '';
+    const item = d.material === 'bordado' ? `${c.cor}${extras} (${d.nome})` : `${d.quantidade} × ${tam} ${c.cor}${extras} (${d.nome})`;
     porMaterial.set(d.material, [...(porMaterial.get(d.material) ?? []), item]);
   }
   return [...porMaterial].map(([m, itens]) => `- ${NOME_MATERIAL[m]}: ${itens.join('; ')}`);

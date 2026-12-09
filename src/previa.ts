@@ -6,8 +6,9 @@
 // Posição: com `alturaRel` e `anguloGraus` (lidos pela visão), a peça vai para o ponto exato da superfície da
 // peça de destino; sem eles, uma heurística lê o texto de `posicao.local` ("topo", "frente", "laterais").
 
-import type { Detalhe, MaterialDetalhe, Parte, Posicao, Receita } from './tipos.ts';
+import type { Detalhe, Direcao, FormaDetalhe, MaterialDetalhe, Parte, Posicao, Receita } from './tipos.ts';
 import { coresDasCarreiras } from './cores.ts';
+import { completarDetalhe } from './detalhes.ts';
 
 export type Vec3 = [number, number, number];
 
@@ -38,16 +39,28 @@ export interface PecaPrevia {
   instancias: InstanciaPrevia[];
 }
 
-/** Olho, bordado, feltro ou botão: um disco (ou meia esfera, no olho) encostado na superfície. */
+export interface InstanciaDetalhe extends InstanciaPrevia {
+  /** Direção "direita de quem olha" no plano da superfície (com o giro 0). */
+  direita: Vec3;
+  /** Giro no plano, já espelhado na segunda peça do par. */
+  rotacaoGraus: number;
+}
+
+/** Olho, bordado, feltro ou botão: uma forma plana (ou meia esfera, no olho) encostada na superfície. */
 export interface DetalhePrevia {
   id: string;
   nome: string;
   material: MaterialDetalhe;
+  forma: FormaDetalhe;
   cor: string;
+  /** Medida maior (diâmetro, comprimento) e menor (largura, espessura do traço), em cm. */
+  comprimento: number;
+  largura: number;
   raio: number;
   espessura: number;
+  camadas: { cor: string; tamanhoRel: number; dx: number; dy: number }[];
   /** origem = ponto da superfície; eixo = direção para fora da peça. */
-  instancias: InstanciaPrevia[];
+  instancias: InstanciaDetalhe[];
 }
 
 export interface Previa {
@@ -122,7 +135,13 @@ const semAcento = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, 
 
 export function corParaHex(nome: string): string {
   const n = semAcento(nome);
-  for (const [k, hex] of CORES) if (n.includes(k)) return hex;
+  // A cor citada primeiro vence ("preto e branco" → preto); a ordem da tabela só desempata ("azul claro" antes de "azul").
+  let melhor: { pos: number; hex: string } | undefined;
+  for (const [k, hex] of CORES) {
+    const pos = n.indexOf(k);
+    if (pos >= 0 && (!melhor || pos < melhor.pos)) melhor = { pos, hex };
+  }
+  if (melhor) return melhor.hex;
   // Cor desconhecida: tom estável derivado do nome.
   let hash = 0;
   for (const ch of n) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
@@ -272,6 +291,29 @@ function encaixe(
 
 const ESPESSURA: Record<MaterialDetalhe, number> = { 'olho-de-seguranca': 0, bordado: 0.04, feltro: 0.08, botao: 0.15 };
 
+/**
+ * Direção da ponta solta da peça. "superficie" (ou nada) mantém a perpendicular d; as outras viram direções do
+ * mundo, inclinadas um pouco para fora da peça de destino para não atravessá-la.
+ */
+export function direcaoDaPonta(direcao: Direcao | undefined, d: Vec3): Vec3 {
+  if (!direcao || direcao === 'superficie') return d;
+  const hd: Vec3 = [d[0], 0, d[2]];
+  const h = norma(hd) < 0.15 ? ([0, 0, 1] as Vec3) : unit(hd);
+  switch (direcao) {
+    case 'baixo': return unit(somar([0, -1, 0], escalar(h, 0.35)));
+    case 'cima': return unit(somar([0, 1, 0], escalar(h, 0.35)));
+    case 'fora': return h;
+    case 'frente': return unit([h[0] * 0.3, 0, 1]);
+    case 'tras': return unit([h[0] * 0.3, 0, -1]);
+  }
+}
+
+/** "Direita de quem olha" no plano tangente: cima × normal (na face de frente, +x). */
+function direitaNoPlano(n: Vec3): Vec3 {
+  const v: Vec3 = [n[2], 0, -n[0]];
+  return norma(v) < 1e-3 ? [1, 0, 0] : unit(v);
+}
+
 export function montarPrevia(partes: readonly Parte[], receitas: readonly Receita[], detalhes: readonly Detalhe[] = []): Previa {
   const receitaDe = new Map(receitas.map((r) => [r.parteId, r]));
   const medidas = new Map<string, Medida>();
@@ -324,9 +366,10 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
     const mDestino = det.posicao.presaEm ? medidas.get(det.posicao.presaEm) : undefined;
     const base = destino?.instancias[0];
     if (!destino || !mDestino || !base) continue;
-    const raio = det.tamanhoCm / 2;
+    const c = completarDetalhe(det);
+    const raio = c.tamanhoCm / 2;
     const espessura = det.material === 'olho-de-seguranca' ? raio : ESPESSURA[det.material];
-    const instancias: InstanciaPrevia[] = [];
+    const instancias: InstanciaDetalhe[] = [];
     // Destino repetido (ex.: um bordado em cada um dos 2 globos oculares): reparte os detalhes entre as cópias.
     const copias = destino.instancias.length;
     const repartir = copias > 1 && det.quantidade % copias === 0;
@@ -334,10 +377,16 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
     for (const b of repartir ? destino.instancias : [base]) {
       for (let k = 0; k < porCopia; k++) {
         const { superficie, d } = encaixe(det.posicao, k, porCopia, destino, mDestino, b, false);
-        instancias.push({ origem: arred(superficie), eixo: arred(d) });
+        // No par, a segunda peça é espelhada: o giro também.
+        const espelhar = det.quantidade > 1 && instancias.length % 2 === 1;
+        instancias.push({ origem: arred(superficie), eixo: arred(d), direita: arred(direitaNoPlano(d)), rotacaoGraus: espelhar ? -c.rotacaoGraus : c.rotacaoGraus });
       }
     }
-    detalhesPrevia.push({ id: det.id, nome: det.nome, material: det.material, cor: corParaHex(det.cor), raio, espessura, instancias });
+    detalhesPrevia.push({
+      id: det.id, nome: det.nome, material: det.material, forma: c.forma, cor: corParaHex(c.cor),
+      comprimento: c.tamanhoCm, largura: c.larguraCm, raio, espessura,
+      camadas: c.camadas.map((x) => ({ ...x, cor: corParaHex(x.cor) })), instancias,
+    });
   }
 
   let raioCena = 1;
@@ -357,9 +406,14 @@ function posicionar(p: Parte, destino?: PecaPrevia, mDestino?: Medida, peca?: Pe
 
   for (let k = 0; k < p.quantidade; k++) {
     const base = destino.instancias[umPorDestino ? k : 0]!;
-    const { superficie, d } = encaixe(p.posicao, k, p.quantidade, destino, mDestino, base, umPorDestino, m.raio);
+    const enc = encaixe(p.posicao, k, p.quantidade, destino, mDestino, base, umPorDestino, m.raio);
+    const superficie = enc.superficie;
+    const d = direcaoDaPonta(p.posicao.direcao, enc.d);
     const fechada = (peca.perfil.at(-1)?.[0] ?? 0) === 0;
-    if (fechada) {
+    if (fechada && p.posicao.direcao && p.posicao.direcao !== 'superficie') {
+      // Peça fechada com direção dada (rabo cheio caído, chifre): cresce da superfície para a direção pedida.
+      peca.instancias.push({ origem: arred(somar(superficie, escalar(d, -m.altura * 0.12))), eixo: arred(d) });
+    } else if (fechada) {
       // Peça fechada e cheia (cabeça, olho, caveira): fica em pé, encostada e um pouco afundada no destino.
       const cima: Vec3 = [0, 1, 0];
       const alinhCima = Math.abs(ponto(d, cima));

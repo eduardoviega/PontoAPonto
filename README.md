@@ -137,7 +137,19 @@ quem olha, 180 = costas); em par, a segunda peça é espelhada. Sem esses númer
   camadas juntas. O diâmetro informado é a largura achatada; o cálculo usa a circunferência 2·largura (d = 2L/π)
   e a costura pega metade dos pontos da borda.
 - `detalhes`: o que não tem receita (olhos de segurança, bordado, feltro, botão). Entram nos materiais e na montagem
-  (olhos de segurança antes de encher; o resto no fim).
+  (olhos de segurança antes de encher; o resto no fim). Cada detalhe tem `forma` (círculo, oval, arco, linha, V),
+  `tamanhoCm` (medida maior), `larguraCm` (largura ou espessura do traço), `rotacaoGraus` (o par espelha) e até 3
+  `camadas` por cima (brilho, pupila pintada). Análises antigas sem esses campos são completadas em `src/detalhes.ts`
+  (formato pelo nome, "preto e branco" → fundo + camada), e o diagnóstico marca isso como dedução.
+- `posicao.direcao`: para onde a ponta solta aponta (`baixo`, `cima`, `fora`, `frente`, `tras`); sem ela a peça sai
+  perpendicular à superfície.
+
+## Diagnóstico por etapa
+
+`src/diagnostico.ts` segue cada parte e detalhe por visão (resposta bruta, `resultados/visao/<boneco>.bruta.json`) →
+conversão → conferência → receita → 3D e classifica os alertas em **leitura** (a IA viu errado), **representação**
+(o formato não tem como dizer), **cálculo** (a receita não bate com a medida) e **posição** (suposição do encaixe).
+Na interface fica abaixo da prévia: clicar numa linha destaca o elemento no 3D; há vistas de frente, lado, costas e cima.
 
 ## Por que não CrochetPARADE
 

@@ -21,6 +21,20 @@ function textoParaFaixas(t) {
   return faixas.length ? faixas : undefined;
 }
 const pctOuVazio = (v) => (v === undefined ? '' : Math.round(v * 100));
+const FORMAS_DET = { circulo: 'círculo', oval: 'oval', arco: 'arco (sorriso)', linha: 'linha / traço', v: 'V (sobrancelha zangada)' };
+const DIRECOES = { superficie: 'reta da superfície', baixo: 'para baixo (pende)', cima: 'para cima', fora: 'para o lado', frente: 'para a frente', tras: 'para trás' };
+
+/** "branco 25 -15 20; preto 40 0 0" ⇄ camadas [{cor, tamanhoRel, dx, dy}] (números em %). */
+const camadasParaTexto = (cs) => (cs ?? []).map((c) => `${c.cor} ${Math.round(c.tamanhoRel * 100)} ${Math.round(c.dx * 100)} ${Math.round(c.dy * 100)}`).join('; ');
+function textoParaCamadas(t) {
+  const lim = (v, a, b) => Math.min(b, Math.max(a, v));
+  const cs = t.split(';').map((x) => x.trim()).filter(Boolean).slice(0, 3).map((x) => {
+    const m = x.match(/^(.*?)\s+(\d{1,3})(?:\s+(-?\d{1,2}))?(?:\s+(-?\d{1,2}))?$/);
+    if (!m) return { cor: x, tamanhoRel: 0.3, dx: 0, dy: 0 };
+    return { cor: m[1].trim(), tamanhoRel: lim(Number(m[2]), 1, 100) / 100, dx: lim(Number(m[3] ?? 0), -50, 50) / 100, dy: lim(Number(m[4] ?? 0), -50, 50) / 100 };
+  });
+  return cs.length ? cs : undefined;
+}
 
 const MAX_FOTOS = 5;
 const LADO_MAX = 1600; // px: reduz cada foto no navegador antes de enviar (foto de celular pode ir direto)
@@ -198,7 +212,9 @@ function desenharPartes() {
         <label class="largo">Onde costurar<input type="text" id="local-${i}" data-campo="local" value="${esc(p.posicao.local)}"></label>
         ${p.posicao.presaEm ? `
         <label>Altura na peça (%)<input type="number" id="altrel-${i}" min="0" max="100" step="5" data-campo="alturaRel" value="${pctOuVazio(p.posicao.alturaRel)}" title="0 = base, 100 = topo"></label>
-        <label>Ângulo (°)<input type="number" id="ang-${i}" min="0" max="359" step="5" data-campo="anguloGraus" value="${p.posicao.anguloGraus ?? ''}" title="0 = frente, 90 = à direita de quem olha, 180 = costas"></label>` : ''}
+        <label>Ângulo (°)<input type="number" id="ang-${i}" min="0" max="359" step="5" data-campo="anguloGraus" value="${p.posicao.anguloGraus ?? ''}" title="0 = frente, 90 = à direita de quem olha, 180 = costas"></label>
+        <label class="largo">Ponta solta aponta<select id="dir-${i}" data-campo="direcao">
+          ${Object.entries(DIRECOES).map(([k, v]) => `<option value="${k}"${k === (p.posicao.direcao ?? 'superficie') ? ' selected' : ''}>${v}</option>`).join('')}</select></label>` : ''}
         <label class="largo">Trocas de cor, de baixo para cima (cor e %, ex.: "verde 0, rosa 30")<input type="text" id="faixas-${i}" data-campo="faixas" value="${esc(faixasParaTexto(p.faixas))}" placeholder="uma cor só"></label>
         <label class="check largo"><input type="checkbox" id="achatada-${i}" data-campo="achatada"${p.achatada ? ' checked' : ''}> achatada (sem enchimento, costurada com as duas camadas juntas)</label>
       </div>
@@ -230,8 +246,13 @@ function desenharDetalhes() {
       <div class="grade">
         <label>Material<select id="dmat-${i}" data-campo="material">
           ${Object.entries(MATERIAIS).map(([k, v]) => `<option value="${k}"${k === d.material ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-        <label>Cor<input type="text" id="dcor-${i}" data-campo="cor" value="${esc(d.cor)}"></label>
-        <label>Tamanho (cm)<input type="number" id="dtam-${i}" min="0.2" step="0.1" data-campo="tamanhoCm" value="${d.tamanhoCm}"></label>
+        <label>Formato<select id="dforma-${i}" data-campo="forma">
+          ${Object.entries(FORMAS_DET).map(([k, v]) => `<option value="${k}"${k === (d.forma ?? 'circulo') ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label>Cor (fundo)<input type="text" id="dcor-${i}" data-campo="cor" value="${esc(d.cor)}"></label>
+        <label>Rotação (°)<input type="number" id="drot-${i}" min="-180" max="180" step="5" data-campo="rotacaoGraus" value="${d.rotacaoGraus ?? 0}" title="Giro visto de frente, anti-horário"></label>
+        <label>Tamanho (cm)<input type="number" id="dtam-${i}" min="0.2" step="0.1" data-campo="tamanhoCm" value="${d.tamanhoCm}" title="Diâmetro, ou comprimento de ponta a ponta"></label>
+        <label>Largura (cm)<input type="number" id="dlarg-${i}" min="0.1" step="0.1" data-campo="larguraCm" value="${d.larguraCm ?? ''}" placeholder="automática" title="Largura do oval ou espessura do traço"></label>
+        <label class="largo">Camadas por cima (cor, tamanho %, x %, y %; separe com ";")<input type="text" id="dcam-${i}" data-campo="camadas" value="${esc(camadasParaTexto(d.camadas))}" placeholder="ex.: branco 25 -15 20"></label>
         <label>Quantidade<input type="number" id="dqtd-${i}" min="1" max="20" step="1" data-campo="quantidade" value="${d.quantidade}"></label>
         <label>Em qual parte<select id="dpresa-${i}" data-campo="presaEm">
           ${partes.map((o) => `<option value="${esc(o.id)}"${o.id === d.posicao.presaEm ? ' selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></label>
@@ -248,8 +269,11 @@ $('detalhes').addEventListener('change', (e) => {
   const d = estado.analise.detalhes[Number(card.dataset.d)];
   const v = e.target.value;
   switch (e.target.dataset.campo) {
-    case 'nome': case 'cor': case 'material': d[e.target.dataset.campo] = v; return;
+    case 'nome': case 'cor': case 'material': case 'forma': d[e.target.dataset.campo] = v; return;
     case 'tamanhoCm': d.tamanhoCm = Number(v) || d.tamanhoCm; return;
+    case 'larguraCm': if (v === '' || !(Number(v) > 0)) delete d.larguraCm; else d.larguraCm = Number(v); return;
+    case 'rotacaoGraus': { const r = Math.round(Number(v) || 0); if (r) d.rotacaoGraus = Math.max(-180, Math.min(180, r)); else delete d.rotacaoGraus; return; }
+    case 'camadas': { const c = textoParaCamadas(v); if (c) d.camadas = c; else delete d.camadas; return; }
     case 'quantidade': d.quantidade = Math.max(1, Math.round(Number(v) || 1)); return;
     case 'presaEm': d.posicao.presaEm = v; return;
     case 'local': d.posicao.local = v; return;
@@ -298,12 +322,13 @@ $('partes').addEventListener('change', (e) => {
     case 'alturaRel': if (v === '') delete p.posicao.alturaRel; else p.posicao.alturaRel = Math.min(100, Math.max(0, Number(v))) / 100; return;
     case 'anguloGraus': if (v === '') delete p.posicao.anguloGraus; else p.posicao.anguloGraus = ((Number(v) % 360) + 360) % 360; return;
     case 'faixas': { const f = textoParaFaixas(v); if (f) p.faixas = f; else delete p.faixas; return; }
+    case 'direcao': if (v === 'superficie') delete p.posicao.direcao; else p.posicao.direcao = v; return;
     case 'achatada':
       if (e.target.checked) { p.achatada = true; p.aberto = true; } else delete p.achatada;
       break;
     case 'presaEm':
       p.posicao.presaEm = v || null;
-      if (!v) { delete p.posicao.alturaRel; delete p.posicao.anguloGraus; }
+      if (!v) { delete p.posicao.alturaRel; delete p.posicao.anguloGraus; delete p.posicao.direcao; }
       break;
     case 'aberto': if (v === '') delete p.aberto; else p.aberto = v === 'true'; return;
     case 'tipo': {
@@ -350,7 +375,7 @@ function analiseParaEnvio() {
     const dims = {};
     for (const d of DIMS[formaDe(p)]) if (p.dimensoesCm?.[d] !== undefined) dims[d] = p.dimensoesCm[d];
     p.dimensoesCm = dims;
-    if (p.posicao.presaEm === null) { delete p.posicao.alturaRel; delete p.posicao.anguloGraus; }
+    if (p.posicao.presaEm === null) { delete p.posicao.alturaRel; delete p.posicao.anguloGraus; delete p.posicao.direcao; }
   }
   if (a.detalhes && a.detalhes.length === 0) delete a.detalhes;
   return a;
@@ -546,23 +571,7 @@ function desenharCena(previa) {
       }
     }
   }
-  for (const d of previa.detalhes ?? []) {
-    // Olho: meia esfera brilhante; bordado, feltro e botão: disco fino encostado na superfície.
-    const olho = d.material === 'olho-de-seguranca';
-    const geo = olho
-      ? new THREE.SphereGeometry(d.raio, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2)
-      : new THREE.CylinderGeometry(d.raio, d.raio, d.espessura, 24);
-    const mat = new THREE.MeshStandardMaterial({ color: d.cor, roughness: olho ? 0.2 : 0.9, metalness: olho ? 0.1 : 0 });
-    for (const inst of d.instancias) {
-      const malha = new THREE.Mesh(geo, mat);
-      const eixo = new THREE.Vector3(...inst.eixo).normalize();
-      malha.quaternion.setFromUnitVectors(cima, eixo);
-      malha.position.set(...inst.origem);
-      if (!olho) malha.position.addScaledVector(eixo, d.espessura / 2);
-      malha.userData.id = d.id;
-      grupo.add(malha);
-    }
-  }
+  for (const d of previa.detalhes ?? []) desenharDetalhe3D(d, grupo);
   const centro = caixaLimites.getCenter(new THREE.Vector3());
   const raio = Math.max(previa.raioCena, caixaLimites.getSize(new THREE.Vector3()).length() / 2);
   cena3d.centro = centro;
@@ -573,6 +582,77 @@ function desenharCena(previa) {
   camera.far = raio * 20;
   camera.updateProjectionMatrix();
   $('btn-mostrar-tudo').hidden = true;
+}
+
+// --- Detalhes: formas planas no plano da superfície (x = direita de quem olha, y = cima, z = para fora) ---
+
+/** Traço reto de p a q, com largura w e pontas arredondadas. */
+function formaTraco(p, q, w) {
+  const dx = q[0] - p[0], dy = q[1] - p[1];
+  const ang = Math.atan2(dy, dx);
+  const s = new THREE.Shape();
+  const nx = -Math.sin(ang) * w / 2, ny = Math.cos(ang) * w / 2;
+  s.moveTo(p[0] - nx, p[1] - ny);
+  s.lineTo(q[0] - nx, q[1] - ny);
+  s.absarc(q[0], q[1], w / 2, ang - Math.PI / 2, ang + Math.PI / 2, false);
+  s.lineTo(p[0] + nx, p[1] + ny);
+  s.absarc(p[0], p[1], w / 2, ang + Math.PI / 2, ang + (3 * Math.PI) / 2, false);
+  return s;
+}
+
+/** Contorno(s) 2D de cada formato, centrados na origem. */
+function formasDoDetalhe(d) {
+  const L = d.comprimento, w = Math.min(d.largura, L);
+  switch (d.forma) {
+    case 'oval': { const s = new THREE.Shape(); s.absellipse(0, 0, L / 2, w / 2, 0, Math.PI * 2, false, 0); return [s]; }
+    case 'linha': return [formaTraco([-L / 2 + w / 2, 0], [L / 2 - w / 2, 0], w)];
+    case 'v': { const h = L * 0.28; return [formaTraco([-L / 2, h / 2], [0, -h / 2], w), formaTraco([0, -h / 2], [L / 2, h / 2], w)]; }
+    case 'arco': {
+      // Sorriso: pontas para cima. Flecha (profundidade) de 28% do comprimento.
+      const f = L * 0.28, R = (L * L / 4 + f * f) / (2 * f), c = R - f / 2;
+      const a0 = Math.atan2(-(R - f), -L / 2), a1 = Math.atan2(-(R - f), L / 2);
+      const s = new THREE.Shape();
+      s.absarc(0, c, R + w / 2, a0, a1, false);
+      s.absarc(0, c, R - w / 2, a1, a0, true);
+      return [s];
+    }
+    default: { const s = new THREE.Shape(); s.absarc(0, 0, L / 2, 0, Math.PI * 2, false); return [s]; }
+  }
+}
+
+function desenharDetalhe3D(d, grupo) {
+  const olho = d.material === 'olho-de-seguranca' && d.forma === 'circulo';
+  // Olho de segurança: meia esfera brilhante; o resto: forma plana com a espessura do material.
+  const geo = olho
+    ? new THREE.SphereGeometry(d.raio, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2)
+    : new THREE.ExtrudeGeometry(formasDoDetalhe(d), { depth: d.espessura, bevelEnabled: false, curveSegments: 20 });
+  const mat = new THREE.MeshStandardMaterial({ color: d.cor, roughness: olho ? 0.2 : 0.9, metalness: olho ? 0.1 : 0 });
+  const camadas = (d.camadas ?? []).map((c) => ({
+    c, geo: new THREE.CircleGeometry((c.tamanhoRel * d.comprimento) / 2, 24),
+    mat: new THREE.MeshStandardMaterial({ color: c.cor, roughness: 0.4, side: THREE.DoubleSide }),
+  }));
+  for (const inst of d.instancias) {
+    const n = new THREE.Vector3(...inst.eixo).normalize();
+    const u0 = new THREE.Vector3(...(inst.direita ?? [1, 0, 0])).normalize();
+    const giro = ((inst.rotacaoGraus ?? 0) * Math.PI) / 180;
+    const u = u0.clone().multiplyScalar(Math.cos(giro)).add(n.clone().cross(u0).multiplyScalar(Math.sin(giro)));
+    const v = n.clone().cross(u);
+    const peca = new THREE.Group();
+    peca.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(u, v, n));
+    peca.position.set(...inst.origem);
+    const base = new THREE.Mesh(geo, mat);
+    base.userData.id = d.id;
+    peca.add(base);
+    for (const { c, geo: g, mat: m } of camadas) {
+      const malha = new THREE.Mesh(g, m);
+      const x = c.dx * d.comprimento, y = c.dy * d.comprimento;
+      const z = olho ? Math.sqrt(Math.max(0, d.raio * d.raio - x * x - y * y)) + 0.01 : d.espessura + 0.01;
+      malha.position.set(x, y, z);
+      malha.userData.id = d.id;
+      peca.add(malha);
+    }
+    grupo.add(peca);
+  }
 }
 
 /** Vistas fixas, para comparar com as fotos (frente = +z; lado = à direita de quem olha, +x). */

@@ -8,7 +8,7 @@
 
 import { validarAnalise } from '../schema-partes.ts';
 import type { AnalisePartes } from '../tipos.ts';
-import { FORMAS, MATERIAIS_DETALHE } from '../tipos.ts';
+import { DIRECOES, FORMAS, FORMAS_DETALHE, MATERIAIS_DETALHE } from '../tipos.ts';
 import { ErroIA, TEMPERATURA, somarUso, usoZero } from './cliente.ts';
 import type { Imagem, ModeloIA, Uso } from './cliente.ts';
 import { conferirAnalise } from './conferencia.ts';
@@ -41,6 +41,10 @@ Para cada parte:
     Peças em par (quantidade 2): dê o ângulo da que fica à direita de quem olha; a outra é espelhada.
     Ex.: olhos no rosto, um pouco acima do meio → alturaPct 60, anguloGraus 25. Orelhas no topo → alturaPct 95, anguloGraus 60.
     Para a peça principal use 0 e 0.
+- direcao: para onde a ponta solta da peça aponta, olhando as fotos: "baixo" (pende: perna, rabo caído, braço solto),
+  "cima" (orelha em pé, topete, rabo levantado), "fora" (para o lado, na horizontal: braço aberto),
+  "frente" (focinho, bico), "tras" (rabo esticado para trás), "superficie" (sai reta da superfície; use na dúvida).
+  Peça principal → "superficie".
 - achatada: true para peças finas, sem enchimento, costuradas com as duas camadas juntas (orelha achatada, asa, aba,
   nadadeira). Nesse caso as medidas são da peça achatada: o diâmetro é a largura de lado a lado.
 - faixas: trocas de cor ao longo da peça, DE BAIXO PARA CIMA como na foto (0 = ponto mais baixo da peça,
@@ -56,8 +60,19 @@ Para cada parte:
 Detalhes que NÃO são crochetados como peça vão em "detalhes", não em "partes":
 - material "olho-de-seguranca" (olhos e focinhos de plástico), "bordado" (boca, sobrancelha, bochecha bordada),
   "feltro" (recortes colados ou costurados), "botao".
-- tamanhoMm: diâmetro do olho ou largura do bordado/recorte; presaEm: id da parte onde vai (nunca ""); local, alturaPct e
-  anguloGraus como nas partes.
+- forma, como aparece de frente: "circulo" (olho, botão, bolinha), "oval" (mancha, bochecha, olho alongado),
+  "arco" (boca sorrindo, cílio curvo; rotacaoGraus 180 = boca triste), "linha" (traço reto: boca reta, dente, listra,
+  sobrancelha reta), "v" (dois traços unidos no meio, mais baixo no centro: sobrancelha zangada).
+- tamanhoMm: a medida MAIOR (diâmetro do círculo; comprimento do oval, da linha, do arco ou do V, de ponta a ponta).
+  larguraMm: a medida menor (largura do oval ou espessura do traço; no círculo, igual ao tamanho).
+- rotacaoGraus: giro do desenho visto de frente, anti-horário (0 = deitado na horizontal). Em par, dê o da direita de
+  quem olha; o outro é espelhado. Ex.: sobrancelha inclinada subindo para fora → 15.
+- cor: a cor de FUNDO, uma só. Se o detalhe tem mais de uma cor (olho preto com brilho branco, olho branco com pupila
+  preta pintada), use "camadas": cada camada é um círculo por cima, com cor, tamanhoPct (diâmetro em % do tamanho do
+  detalhe), dxPct e dyPct (deslocamento do centro em % do tamanho: dx para a direita de quem olha, dy para cima,
+  de −50 a 50). Ex.: olho preto com brilho → cor "preto", camadas [{"cor": "branco", "tamanhoPct": 25, "dxPct": -15, "dyPct": 20}].
+  Pupila que é um detalhe à parte (outro feltro, outro olho de segurança) é outro detalhe, não camada.
+- presaEm: id da parte onde vai (nunca ""); local, alturaPct e anguloGraus como nas partes.
 Olho grande feito de crochê (bolinha costurada) é parte; olho de plástico ou bordado é detalhe.
 Prefira poucas partes bem escolhidas a muitas partes pequenas.`;
 
@@ -79,7 +94,7 @@ export const SCHEMA_VISAO_IA = {
         additionalProperties: false,
         required: [
           'id', 'nome', 'tipo', 'forma', 'descricao', 'cor', 'quantidade', 'final', 'dimensoesMm', 'presaEm', 'local',
-          'alturaPct', 'anguloGraus', 'achatada', 'faixas', 'confiancaPct',
+          'alturaPct', 'anguloGraus', 'direcao', 'achatada', 'faixas', 'confiancaPct',
         ],
         properties: {
           id: { type: 'string', description: 'Minúsculas com hífen, ex.: "orelha".' },
@@ -109,6 +124,7 @@ export const SCHEMA_VISAO_IA = {
           local: { type: 'string' },
           alturaPct: { type: 'integer', description: 'Altura na parte de destino: 0 = base, 100 = topo.' },
           anguloGraus: { type: 'integer', description: '0 = frente, 90 = direita de quem olha, 180 = costas, 270 = esquerda de quem olha.' },
+          direcao: { enum: DIRECOES, description: 'Para onde a ponta solta aponta; "superficie" na dúvida e na peça principal.' },
           achatada: { type: 'boolean', description: 'Peça fina, sem enchimento (orelha achatada, asa, aba).' },
           faixas: {
             type: 'array',
@@ -128,14 +144,33 @@ export const SCHEMA_VISAO_IA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['id', 'nome', 'material', 'cor', 'quantidade', 'tamanhoMm', 'presaEm', 'local', 'alturaPct', 'anguloGraus'],
+        required: [
+          'id', 'nome', 'material', 'forma', 'cor', 'camadas', 'quantidade', 'tamanhoMm', 'larguraMm', 'rotacaoGraus',
+          'presaEm', 'local', 'alturaPct', 'anguloGraus',
+        ],
         properties: {
           id: { type: 'string' },
           nome: { type: 'string' },
           material: { enum: MATERIAIS_DETALHE },
-          cor: { type: 'string' },
+          forma: { enum: FORMAS_DETALHE, description: 'Como aparece de frente.' },
+          cor: { type: 'string', description: 'Cor de fundo (uma só).' },
+          camadas: {
+            type: 'array',
+            description: 'Círculos pintados por cima (brilho, pupila pintada); [] se tem uma cor só.',
+            items: {
+              type: 'object', additionalProperties: false, required: ['cor', 'tamanhoPct', 'dxPct', 'dyPct'],
+              properties: {
+                cor: { type: 'string' },
+                tamanhoPct: { type: 'integer', description: 'Diâmetro em % do tamanho do detalhe.' },
+                dxPct: { type: 'integer', description: '−50 a 50, para a direita de quem olha.' },
+                dyPct: { type: 'integer', description: '−50 a 50, para cima.' },
+              },
+            },
+          },
           quantidade: { type: 'integer' },
-          tamanhoMm: mm('Diâmetro do olho ou largura do bordado/recorte.'),
+          tamanhoMm: mm('Medida maior: diâmetro do círculo ou comprimento do oval, linha, arco ou V.'),
+          larguraMm: mm('Medida menor: largura do oval ou espessura do traço.'),
+          rotacaoGraus: { type: 'integer', description: 'Giro visto de frente, anti-horário; 0 = horizontal.' },
           presaEm: { type: 'string', description: 'id da parte onde o detalhe vai.' },
           local: { type: 'string' },
           alturaPct: { type: 'integer' },
@@ -154,16 +189,36 @@ const graus = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? Math.round(((v % 360) + 360) % 360) : undefined;
 
 /** presaEm + local + posição em números (a peça principal não tem posição numérica). */
-function posicaoDe(presaEm: unknown, local: unknown, alturaPct: unknown, anguloGraus: unknown): Record<string, unknown> {
+function posicaoDe(presaEm: unknown, local: unknown, alturaPct: unknown, anguloGraus: unknown, direcao?: unknown): Record<string, unknown> {
   const destino = typeof presaEm === 'string' && presaEm.trim() ? presaEm.trim() : null;
   const alturaRel = destino ? pct(alturaPct) : undefined;
   const angulo = destino ? graus(anguloGraus) : undefined;
+  // "superficie" é o comportamento padrão: não precisa ser guardado.
+  const dir = destino && typeof direcao === 'string' && direcao !== 'superficie' ? direcao : undefined;
   return {
     presaEm: destino,
     local: typeof local === 'string' ? local : '',
     ...(alturaRel !== undefined ? { alturaRel } : {}),
     ...(angulo !== undefined ? { anguloGraus: angulo } : {}),
+    ...(dir !== undefined ? { direcao: dir } : {}),
   };
+}
+
+const limitar = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
+
+/** Camadas em % → frações; descarta as que não têm cor ou tamanho. */
+function camadasDe(v: unknown): { cor: string; tamanhoRel: number; dx: number; dy: number }[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const lista = v
+    .filter((c): c is Record<string, unknown> => ehObj(c) && typeof c.cor === 'string' && c.cor.trim() !== '' && typeof c.tamanhoPct === 'number' && c.tamanhoPct > 0)
+    .slice(0, 3)
+    .map((c) => ({
+      cor: (c.cor as string).trim(),
+      tamanhoRel: limitar(Math.round(c.tamanhoPct as number) / 100, 0.01, 1),
+      dx: limitar(Math.round(Number(c.dxPct) || 0) / 100, -0.5, 0.5),
+      dy: limitar(Math.round(Number(c.dyPct) || 0) / 100, -0.5, 0.5),
+    }));
+  return lista.length ? lista : undefined;
 }
 
 /** Faixas em % → frações em ordem, sem repetições; uma faixa só da cor da parte não é troca nenhuma. */
@@ -189,7 +244,7 @@ export function converterRespostaVisao(valor: unknown, alturaTotalCm: number): u
     alturaTotalCm,
     partes: valor.partes.map((p: unknown) => {
       if (!ehObj(p)) return p;
-      const { tipo, forma, descricao, final, dimensoesMm, presaEm, local, confiancaPct, alturaPct, anguloGraus, achatada, faixas, ...resto } = p;
+      const { tipo, forma, descricao, final, dimensoesMm, presaEm, local, confiancaPct, alturaPct, anguloGraus, direcao, achatada, faixas, ...resto } = p;
       const dimensoesCm = ehObj(dimensoesMm)
         ? Object.fromEntries(
             Object.entries(dimensoesMm)
@@ -205,7 +260,7 @@ export function converterRespostaVisao(valor: unknown, alturaTotalCm: number): u
         ...(achatada === true ? { achatada: true, aberto: true } : final === 'aberto' ? { aberto: true } : final === 'fechado' ? { aberto: false } : {}),
         ...(faixasDe(faixas, resto.cor) ? { faixas: faixasDe(faixas, resto.cor) } : {}),
         dimensoesCm,
-        posicao: posicaoDe(presaEm, local, alturaPct, anguloGraus),
+        posicao: posicaoDe(presaEm, local, alturaPct, anguloGraus, direcao),
         confianca: typeof confiancaPct === 'number' ? Math.min(1, Math.max(0, confiancaPct / 100)) : confiancaPct,
       };
     }),
@@ -213,10 +268,18 @@ export function converterRespostaVisao(valor: unknown, alturaTotalCm: number): u
       ? {
           detalhes: valor.detalhes.map((d: unknown) => {
             if (!ehObj(d)) return d;
-            const { tamanhoMm, presaEm, local, alturaPct, anguloGraus, ...resto } = d;
+            const { tamanhoMm, larguraMm, rotacaoGraus, camadas, presaEm, local, alturaPct, anguloGraus, ...resto } = d;
+            const tamanhoCm = typeof tamanhoMm === 'number' ? umaCasa(tamanhoMm / 10) : tamanhoMm;
+            // Círculo: a largura é o próprio diâmetro (não guarda). Rotação 0 é o padrão.
+            const larguraCm = typeof larguraMm === 'number' && larguraMm > 0 && resto.forma !== 'circulo' ? Math.max(0.1, umaCasa(larguraMm / 10)) : undefined;
+            const rot = typeof rotacaoGraus === 'number' && Number.isFinite(rotacaoGraus) ? Math.round(((rotacaoGraus + 180) % 360 + 360) % 360 - 180) : 0;
+            const cams = camadasDe(camadas);
             return {
               ...resto,
-              tamanhoCm: typeof tamanhoMm === 'number' ? umaCasa(tamanhoMm / 10) : tamanhoMm,
+              tamanhoCm,
+              ...(larguraCm !== undefined ? { larguraCm } : {}),
+              ...(rot !== 0 ? { rotacaoGraus: rot } : {}),
+              ...(cams ? { camadas: cams } : {}),
               posicao: posicaoDe(presaEm, local, alturaPct, anguloGraus),
             };
           }),
@@ -233,6 +296,8 @@ const paraFormatoIA = (erro: string): string =>
     .replace(/formaMaisProxima/g, 'forma')
     .replace(/confianca deve estar entre 0 e 1/, 'confiancaPct deve estar entre 0 e 100')
     .replace(/tamanhoCm deve ser um número positivo/, 'tamanhoMm deve ser um inteiro positivo (mm)')
+    .replace(/larguraCm deve ser um número positivo/, 'larguraMm deve ser um inteiro positivo (mm)')
+    .replace(/tamanhoRel \(0–1\), dx e dy \(−0,5 a 0,5\)/, 'tamanhoPct (1–100), dxPct e dyPct (−50 a 50)')
     .replace(/posicao\.alturaRel deve estar entre 0 \(base\) e 1 \(topo\)/, 'alturaPct deve estar entre 0 e 100')
     .replace(/"de" entre 0 e 1/, '"dePct" entre 0 e 100')
     .replace(/posicao\.anguloGraus/g, 'anguloGraus')

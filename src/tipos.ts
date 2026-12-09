@@ -38,7 +38,15 @@ export interface Posicao {
    * 180 = costas, 270 = à esquerda de quem olha. Peças em par (quantidade 2) usam o ângulo de uma e espelham a outra.
    */
   anguloGraus?: number;
+  /**
+   * Para onde a ponta solta da peça aponta (perna, rabo, orelha, braço). Sem isto, ou com "superficie", a peça sai
+   * perpendicular à superfície onde encosta. "fora" = para o lado, na horizontal; "baixo" = pende.
+   */
+  direcao?: Direcao;
 }
+
+export type Direcao = 'superficie' | 'baixo' | 'cima' | 'fora' | 'frente' | 'tras';
+export const DIRECOES: readonly Direcao[] = ['superficie', 'baixo', 'cima', 'fora', 'frente', 'tras'];
 
 /** Trecho de uma parte com outra cor, medido ao longo da peça (0 = começo, no anel mágico; 1 = fim). */
 export interface FaixaCor {
@@ -99,15 +107,41 @@ export type Parte = PartePrimitiva | ParteLivre;
 export type MaterialDetalhe = 'olho-de-seguranca' | 'bordado' | 'feltro' | 'botao';
 export const MATERIAIS_DETALHE: readonly MaterialDetalhe[] = ['olho-de-seguranca', 'bordado', 'feltro', 'botao'];
 
+/**
+ * Formato do detalhe, visto de frente: circulo; oval; arco (sorriso; virado 180° fica triste); linha (traço reto,
+ * listra, dente); v (dois traços unidos no meio, como sobrancelha zangada).
+ */
+export type FormaDetalhe = 'circulo' | 'oval' | 'arco' | 'linha' | 'v';
+export const FORMAS_DETALHE: readonly FormaDetalhe[] = ['circulo', 'oval', 'arco', 'linha', 'v'];
+
+/** Camada pintada/bordada por cima do detalhe (pupila, brilho do olho), em frações do tamanho do detalhe. */
+export interface CamadaDetalhe {
+  cor: string;
+  /** Diâmetro da camada ÷ tamanho do detalhe (0–1). */
+  tamanhoRel: number;
+  /** Deslocamento do centro, em frações do tamanho: x para a direita de quem olha, y para cima (−0,5 a 0,5). */
+  dx: number;
+  dy: number;
+}
+
 /** Detalhe aplicado sobre uma parte: olho de segurança, bordado, recorte de feltro, botão. Não tem receita. */
 export interface Detalhe {
   id: string;
   nome: string;
   material: MaterialDetalhe;
+  /** Cor principal (a de fundo, quando há camadas). */
   cor: string;
   quantidade: number;
-  /** Tamanho do detalhe (diâmetro do olho, largura do bordado), em cm. */
+  /** Medida maior do detalhe, em cm: diâmetro do círculo, comprimento do oval, da linha, do arco ou do V. */
   tamanhoCm: number;
+  /** Formato visto de frente (sem: círculo). */
+  forma?: FormaDetalhe;
+  /** Medida menor, em cm: largura do oval ou espessura do traço (linha, arco, V). */
+  larguraCm?: number;
+  /** Giro no plano da superfície, em graus (anti-horário, como visto de frente). O par espelha. */
+  rotacaoGraus?: number;
+  /** Até 3 camadas por cima (ex.: olho preto com brilho branco). */
+  camadas?: CamadaDetalhe[];
   posicao: Posicao;
 }
 
