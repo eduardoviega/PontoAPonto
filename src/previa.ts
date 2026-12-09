@@ -218,12 +218,16 @@ export function anguloDaInstancia(angulo: number, k: number, quantidade: number)
  */
 function encaixe(
   pos: Posicao, k: number, quantidade: number, destino: PecaPrevia, mDestino: Medida, base: InstanciaPrevia, umPorDestino: boolean,
+  raioPeca = 0,
 ): { superficie: Vec3; d: Vec3 } {
   const emPe = Math.abs(base.eixo[1]) > 0.9;
   if (pos.alturaRel !== undefined && emPe && !umPorDestino) {
     const sobe = base.eixo[1] > 0;
     const y = (sobe ? pos.alturaRel : 1 - pos.alturaRel) * mDestino.altura;
-    const { r, dr, dy } = noPerfil(destino.perfil, y);
+    const perfil = noPerfil(destino.perfil, y);
+    const { dr, dy } = perfil;
+    // Par perto de um polo estreito (pernas sob um corpo fechado): afasta o bastante para não se sobreporem.
+    const r = quantidade > 1 ? Math.max(perfil.r, raioPeca * 1.1) : perfil.r;
     const a = (anguloDaInstancia(pos.anguloGraus ?? 0, k, quantidade) * Math.PI) / 180;
     // 0° = frente (+z), 90° = à direita de quem olha (+x).
     const horizontal: Vec3 = [Math.sin(a), 0, Math.cos(a)];
@@ -231,7 +235,18 @@ function encaixe(
     const superficie = somar(somar(base.origem, escalar(base.eixo, y)), [horizontal[0] * r * sx, 0, horizontal[2] * r * sz]);
     // Normal do sólido de revolução: (dy, −dr) no plano (raio, eixo).
     const n = Math.hypot(dr, dy) || 1;
-    const d = unit(somar(escalar(horizontal, dy / n), escalar(base.eixo, -dr / n)));
+    const normal = unit(somar(escalar(horizontal, dy / n), escalar(base.eixo, -dr / n)));
+    // Média com a direção do centro da peça até o ponto: perto da ponta de um cone a normal aponta para o lado,
+    // mas "90% da altura" quer dizer "em cima" (o capuz do Puro Osso ia parar na frente do corpo).
+    const centro = somar(base.origem, escalar(base.eixo, mDestino.altura / 2));
+    const lado = unit(somar(normal, unit(somar(superficie, escalar(centro, -1)))));
+    // Perto de 0% ou 100% a peça vai para o polo (base ou topo), não para o lado: peso 0 até 20/80%, 0,75 em 0/100%
+    // (nunca 1, para um par de pernas na base não cair no mesmo ponto).
+    const h = pos.alturaRel;
+    const w = 0.75 * Math.min(1, Math.max(0, (Math.abs(h - 0.5) - 0.3) / 0.2));
+    const topo = sobe ? base.eixo : escalar(base.eixo, -1);
+    const polo = h >= 0.5 ? topo : escalar(topo, -1);
+    const d = unit(somar(escalar(lado, 1 - w), escalar(polo, w)));
     return { superficie, d };
   }
 
@@ -336,7 +351,7 @@ function posicionar(p: Parte, destino?: PecaPrevia, mDestino?: Medida, peca?: Pe
 
   for (let k = 0; k < p.quantidade; k++) {
     const base = destino.instancias[umPorDestino ? k : 0]!;
-    const { superficie, d } = encaixe(p.posicao, k, p.quantidade, destino, mDestino, base, umPorDestino);
+    const { superficie, d } = encaixe(p.posicao, k, p.quantidade, destino, mDestino, base, umPorDestino, m.raio);
     const fechada = (peca.perfil.at(-1)?.[0] ?? 0) === 0;
     if (fechada) {
       // Peça fechada e cheia (cabeça, olho, caveira): fica em pé, encostada e um pouco afundada no destino.

@@ -329,3 +329,24 @@ test('cone estreito (achatado ou fino) completa a altura com carreiras retas', (
   const r = gerarParte(rabo);
   assert.ok(r.carreiras.length >= 3, `carreiras: ${r.carreiras.length}`);
 });
+
+test('prévia: perto de 100% a peça vai para cima mesmo na ponta de um cone; par na base não se sobrepõe', () => {
+  const corpo: PartePrimitiva = {
+    id: 'corpo', nome: 'corpo', tipo: 'primitiva', forma: 'cone', cor: 'preto', quantidade: 1, dimensoesCm: { diametro: 4, altura: 4 },
+    posicao: { presaEm: null, local: '' }, confianca: 1, aberto: false,
+  };
+  const cabeca: PartePrimitiva = {
+    id: 'cabeca', nome: 'cabeça', tipo: 'primitiva', forma: 'esfera', cor: 'branco', quantidade: 1, dimensoesCm: { diametro: 4 },
+    posicao: { presaEm: 'corpo', local: '', alturaRel: 0.9, anguloGraus: 0 }, confianca: 1,
+  };
+  const perna: PartePrimitiva = {
+    id: 'perna', nome: 'perna', tipo: 'primitiva', forma: 'esfera', cor: 'preto', quantidade: 2, dimensoesCm: { diametro: 1.5 },
+    posicao: { presaEm: 'corpo', local: '', alturaRel: 0, anguloGraus: 0 }, confianca: 1,
+  };
+  const partes = [corpo, cabeca, perna];
+  const p = montarPrevia(partes, partes.map((x) => gerarParte(x)));
+  const inst = (id: string, k = 0) => p.pecas.find((x) => x.parteId === id)!.instancias[k]!.origem;
+  const c = inst('cabeca');
+  assert.ok(c[1] > Math.abs(c[2]), `cabeça mais para cima que para a frente: ${c}`);
+  assert.ok(Math.abs(inst('perna', 0)[0] - inst('perna', 1)[0]) >= 1.5, 'pernas separadas');
+});
