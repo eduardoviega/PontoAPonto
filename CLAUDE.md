@@ -63,6 +63,14 @@ A abordagem "só prompt" entra apenas como comparação na apresentação.
   decidido em 08/12/2026), uso em `resultados/.cota-gemini.json`; o lote é retomável.
   Evite gastar cota em testes manuais: os testes automáticos usam IA falsa.
 
+## Piloto "medir a foto" (branch `piloto-silhueta`, 10/12/2026)
+Worktree separada (`../amigurumi-silhueta`), só com Pou, Red e Patrick. Fluxo novo: a IA só **contorna** cada parte em
+cada foto (`src/piloto/segmentacao.ts`, coordenadas 0–1000, sem medidas); o código mede (`src/piloto/medir.ts`: escala
+pela altura total, perfil do corpo pela frente + profundidade do lado, peças que se projetam medidas na foto de lado);
+**nota de silhueta** = interseção/união entre o contorno do boneco na foto e a silhueta do 3D na mesma vista
+(`src/piloto/silhueta.ts`, sem navegador). Primeira rodada: Red 73% → 78%, Pou 73% → 86%, Patrick 72% → 75%
+(Patrick segmentado pelo `flash-lite`, contornos grosseiros). `npm run segmentar <boneco>` (1 chamada), `npm run piloto <bonecos>`.
+
 ## Cronograma restante
 | Dia | Tarefa | Situação |
 |---|---|---|

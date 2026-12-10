@@ -20,6 +20,8 @@
     "comparativo": "node --experimental-strip-types --no-warnings src/comparativo.ts exemplos/coelho.partes.json resultados/visao",
     "visao": "node --experimental-strip-types --no-warnings src/lote-visao.ts fotos",
     "testar-ia": "node --experimental-strip-types --no-warnings src/testar-ia.ts",
+    "segmentar": "node --experimental-strip-types --no-warnings src/piloto/segmentar.ts",
+    "piloto": "node --experimental-strip-types --no-warnings src/piloto/comparar.ts",
     "projetos": "node --experimental-strip-types --no-warnings src/projetos.ts"
   },
   "dependencies": {
