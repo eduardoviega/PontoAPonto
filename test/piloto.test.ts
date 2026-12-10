@@ -95,3 +95,38 @@ test('ajuste: peça deslocada na foto puxa a peça do 3D para lá e não piora a
   assert.ok(r.depois.nota >= r.antes.nota);
   assert.ok((r.analise.partes[1]!.posicao.alturaRel ?? 0) > 0.6, 'a bola sobe em direção ao topo, como na foto');
 });
+
+test('triangulação de um polígono côncavo (L) cobre a área certa', async () => {
+  const { triangular } = await import('../src/piloto/mascara.ts');
+  const L: Ponto[] = [[0, 0], [4, 0], [4, 1], [1, 1], [1, 3], [0, 3]];
+  const tris = triangular(L);
+  const area = tris.reduce((s, [a, b, c]) => s + Math.abs((L[b]![0] - L[a]![0]) * (L[c]![1] - L[a]![1]) - (L[b]![1] - L[a]![1]) * (L[c]![0] - L[a]![0])) / 2, 0);
+  assert.equal(tris.length, 4);
+  assert.ok(Math.abs(area - 6) < 1e-9, `área ${area}`);
+});
+
+test('contorno externo segue a borda de um bloco de células', async () => {
+  const { contornoExterno } = await import('../src/piloto/mascara.ts');
+  const pts: Ponto[] = [];
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) pts.push([(i + 0.5) * 4, (j + 0.5) * 4]);
+  const c = contornoExterno(pts, 4);
+  assert.equal(c.length, 12, 'só as células da borda');
+});
+
+test('inclinação: −90° aponta para baixo e 0° na horizontal', async () => {
+  const { direcaoDaPonta } = await import('../src/previa.ts');
+  const baixo = direcaoDaPonta('fora', [1, 0, 0], -90);
+  assert.ok(baixo[1] < -0.99);
+  const horiz = direcaoDaPonta('fora', [1, 0.3, 0], 0);
+  assert.ok(Math.abs(horiz[1]) < 1e-9 && horiz[0] > 0.99);
+});
+
+test('peça achatada com 2 pontas ganha a instrução de fazer as pontas e juntá-las', async () => {
+  const p = { id: 'topete', nome: 'Topete', tipo: 'primitiva', forma: 'perfil', aberto: true, achatada: true, cor: 'vermelho', quantidade: 1,
+    dimensoesCm: { altura: 4, perfil: [1.5, 2.5, 3, 3.2, 3] }, recorte: { pontos: [0, 0, 1, 0, 1, 4, 0, 4], pontas: 2, divideEm: 0.5 },
+    posicao: { presaEm: 'corpo', local: 'topo' }, confianca: 1 } as Parte;
+  const r = gerarParte(p);
+  const textos = r.carreiras.map((c) => c.obs ?? '').join(' ');
+  assert.match(textos, /faça 2 pontas separadas/);
+  assert.match(textos, /Junte as 2 pontas/);
+});
