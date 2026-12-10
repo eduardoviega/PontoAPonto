@@ -13,17 +13,54 @@ import type { ContornoParte, FotoSegmentada, Segmentacao } from './segmentacao.t
 
 export const PASSO = 4;
 export const PASTA_MASCARAS = 'resultados/piloto/mascaras';
+export const PASTA_SAM = 'resultados/piloto/sam';
+
+async function lerMascara(arq: string): Promise<Mascara> {
+  const n = Math.ceil(GRADE / PASSO);
+  const px = await sharp(arq).resize(n, n, { fit: 'fill' }).greyscale().raw().toBuffer();
+  const m = mascaraVazia(PASSO);
+  for (let i = 0; i < m.px.length; i++) m.px[i] = px[i]! > 127 ? 1 : 0;
+  return m;
+}
+
+/** Só o maior pedaço contínuo da máscara (o SAM às vezes pega um respingo do lado). */
+export function maiorPedaco(m: Mascara): Mascara {
+  const { largura: L, altura: A } = m;
+  const marca = new Int32Array(L * A);
+  let melhor = 0, tamMelhor = 0, rotulo = 0;
+  for (let p0 = 0; p0 < m.px.length; p0++) {
+    if (!m.px[p0] || marca[p0]) continue;
+    rotulo++;
+    let tam = 0;
+    const pilha = [p0];
+    marca[p0] = rotulo;
+    while (pilha.length) {
+      const p = pilha.pop()!;
+      tam++;
+      const i = p % L, j = (p - i) / L;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= L || jj >= A) continue;
+        const q = jj * L + ii;
+        if (m.px[q] && !marca[q]) { marca[q] = rotulo; pilha.push(q); }
+      }
+    }
+    if (tam > tamMelhor) { tamMelhor = tam; melhor = rotulo; }
+  }
+  const r = mascaraVazia(m.passo);
+  for (let p = 0; p < m.px.length; p++) r.px[p] = marca[p] === melhor && melhor ? 1 : 0;
+  return r;
+}
 
 /** Lê as máscaras do recorte (uma por foto, mesmo nome da foto) para a grade 0–1000. */
 export async function carregarMascaras(seg: Segmentacao, boneco: string): Promise<void> {
-  const n = Math.ceil(GRADE / PASSO);
   for (const f of seg.fotos) {
     const arq = join(PASTA_MASCARAS, `${boneco}-${f.indice}.png`);
-    if (!existsSync(arq)) continue;
-    const px = await sharp(arq).resize(n, n, { fit: 'fill' }).greyscale().raw().toBuffer();
-    const m = mascaraVazia(PASSO);
-    for (let i = 0; i < m.px.length; i++) m.px[i] = px[i]! > 127 ? 1 : 0;
-    f.mascara = m;
+    if (existsSync(arq)) f.mascara = await lerMascara(arq);
+    for (const c of f.partes) {
+      const s = join(PASTA_SAM, `${boneco}-${f.indice}`, `${c.id}-${c.copia}.png`);
+      if (existsSync(s)) c.sam = maiorPedaco(await lerMascara(s));
+    }
   }
 }
 
@@ -57,7 +94,16 @@ export function rotular(f: FotoSegmentada): Rotulos {
   if (pronto) return pronto;
   const boneco = mascaraDoBoneco(f);
   const { largura: L, altura: A } = boneco;
-  const poligonos = f.partes.map((c) => preencherPoligono(mascaraVazia(PASSO), c.pontos));
+  const total = boneco.px.reduce((s, v) => s + v, 0);
+  const poligonos = f.partes.map((c) => {
+    const pol = preencherPoligono(mascaraVazia(PASSO), c.pontos);
+    if (!c.sam) return pol;
+    // O recorte do SAM vale mais que o contorno grosseiro da IA, mas só se for plausível: nem bem menor que o contorno
+    // (pegou um detalhe) nem um pedaço enorme do boneco (pegou o corpo junto).
+    const areaPol = pol.px.reduce((s, v, p) => s + (v && boneco.px[p] ? 1 : 0), 0);
+    const areaSam = c.sam.px.reduce((s, v) => s + v, 0);
+    return areaSam >= 0.75 * areaPol && areaSam <= Math.max(4 * areaPol, 0.02 * total) && areaSam <= 0.4 * total ? c.sam : pol;
+  });
   const areas = poligonos.map((m) => m.px.reduce((s, v) => s + v, 0));
   const rot = new Int16Array(L * A);
   for (let p = 0; p < rot.length; p++) {
@@ -98,11 +144,33 @@ export function regiao(f: FotoSegmentada, c: ContornoParte, inclusivo = false): 
   const k = f.partes.indexOf(c);
   const meu = poligonos[k];
   const m = mascaraDoBoneco(f);
+  // Peça por cima conta, a não ser que fique ao lado da principal: o centro dela, na linha dele, fora dos pixels da
+  // principal (o braço saindo para o lado, mesmo com o contorno do corpo desenhado por cima dele). O bico de frente e
+  // a barriga contam.
+  const esq = new Int32Array(m.altura).fill(m.largura), dir = new Int32Array(m.altura).fill(-1);
+  const soma = new Map<number, [number, number, number]>();
+  if (inclusivo) {
+    for (let p = 0; p < rot.length; p++) {
+      const dono = rot[p]!;
+      if (!dono) continue;
+      const i = p % m.largura, j = (p - i) / m.largura;
+      if (dono === k + 1) { esq[j] = Math.min(esq[j]!, i); dir[j] = Math.max(dir[j]!, i); continue; }
+      const s = soma.get(dono) ?? [0, 0, 0];
+      s[0] += i; s[1] += j; s[2]++;
+      soma.set(dono, s);
+    }
+  }
+  const aoLado = new Set<number>();
+  for (const [dono, [si, sj, n]] of soma) {
+    const i = si / n, j = Math.round(sj / n);
+    // A principal precisa aparecer de verdade na linha (10 células ou mais), não só um pixel solto.
+    if (dir[j]! - esq[j]! >= 10 && (i < esq[j]! || i > dir[j]!)) aoLado.add(dono);
+  }
   const pts: Ponto[] = [];
   for (let p = 0; p < rot.length; p++) {
     const dono = rot[p]!;
     if (!dono) continue;
-    if (dono === k + 1 || (inclusivo && meu?.px[p])) {
+    if (dono === k + 1 || (inclusivo && !c.aproximado && meu?.px[p] && !aoLado.has(dono))) {
       const i = p % m.largura, j = (p - i) / m.largura;
       pts.push([(i + 0.5) * m.passo, (j + 0.5) * m.passo]);
     }

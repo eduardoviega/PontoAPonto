@@ -68,15 +68,20 @@ Worktree separada (`../amigurumi-silhueta`), só com Pou, Red e Patrick. Fluxo n
 1. Recorte exato do boneco em cada foto, sem IA de nuvem: `npm run recortar <bonecos>` (rembg num `.venv` local,
    modelo isnet-general-use) → `resultados/piloto/mascaras/`.
 2. A IA só **contorna** partes e detalhes em cada foto (`src/piloto/segmentacao.ts`, 0–1000, sem medidas;
-   `npm run segmentar <boneco>`, 1 chamada). Cada pixel do recorte vai para o menor contorno que o contém; o resto
-   herda do vizinho (`src/piloto/particao.ts`).
+   `npm run segmentar <boneco>`, 1 chamada). O SAM (Segment Anything, ONNX local via rembg) recorta cada peça
+   usando o contorno da IA só como pista: caixa + ponto no meio + pontos negativos (`npm run sam <bonecos>` →
+   `resultados/piloto/sam/`); vale se for plausível (≥ 75% e ≤ 4× o contorno). Cada pixel do recorte vai para a
+   menor máscara que o contém; o resto herda do vizinho (`src/piloto/particao.ts`). A largura do corpo inclui as peças
+   por cima dele (bico, barriga), não as que ficam ao lado (braço), mesmo com o contorno do corpo desenhado por cima.
 3. O código mede (`src/piloto/medir.ts`): escala pela altura; corpo pela frente + profundidade do lado (base plana,
    topo fechado); demais peças ao longo da direção em que saem do corpo, na foto de lado quando se projetam;
    inclinação contínua (`posicao.elevacaoGraus`); bola → esfera; peça achatada com contorno real (`Parte.recorte`,
    placa no 3D) e pontas (receita: pontas separadas que se juntam); detalhes medidos no contorno deles.
 4. O código confere e ajusta (`src/piloto/ajuste.ts`): mapas de peças da foto e do 3D (com profundidade); nota =
-   ½ silhueta + ½ média por peça; busca por coordenadas (larguras com vizinhos, comprimento, altura, ângulo,
-   direção, inclinação, giro) com penalidade de degraus. O 3D avaliado sai da receita.
+   ½ silhueta + ½ média por peça; busca por coordenadas (largura por regiões suaves — base, baixo, meio, cima,
+   topo —, comprimento, altura, ângulo, direção, inclinação) com penalidade de degraus; mudança que crie cintura que
+   a medida não tinha é recusada (`ondulacao`). Peça plana fica de frente para a foto em que aparece maior (giro
+   medido, não buscado). O 3D avaliado sai da receita.
 5. Interface: bloco "Semelhança com as fotos" (nota por peça, atualiza a cada mudança na tela de ajuste) e botão
    "Ajustar às fotos" (`/api/semelhanca`, `/api/ajustar-fotos`, sem IA). `npm run piloto <bonecos>` grava
    `resultados/piloto/piloto.md` e os projetos `<boneco>-medido`.

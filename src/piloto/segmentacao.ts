@@ -20,6 +20,10 @@ export interface ContornoParte {
   /** A peça aparece inteira nesta foto (não escondida atrás de outra)? */
   inteira: boolean;
   pontos: Ponto[];
+  /** Contorno posto pelo código (a IA não contornou a peça principal nesta foto): vale o que sobra do boneco. */
+  aproximado?: boolean;
+  /** Máscara da peça recortada pelo SAM (scripts/sam.py), quando existe; vale mais que o contorno. */
+  sam?: Mascara;
 }
 
 export interface ContornoDetalhe { id: string; copia: number; pontos: Ponto[] }
@@ -159,6 +163,16 @@ export function converterSegmentacao(valor: unknown): Segmentacao {
       id: String(c.id ?? ''), copia: Number(c.copia) === 1 ? 1 : 0, pontos: pontosDe(c.pontos),
     })).filter((c) => c.id && c.pontos.length >= 3),
   }));
+  // A IA às vezes contorna só as peças presas e esquece a principal. Sem ela, o resto do boneco ficaria com as
+  // peças presas (o braço engoliria o corpo). A principal passa a ser tudo o que não é de outra peça.
+  const raiz = partes.find((p) => !p.presaEm)?.id;
+  if (raiz) {
+    for (const f of fotos) {
+      if (f.partes.some((c) => c.id === raiz)) continue;
+      const tudo: Ponto[] = [[0, 0], [1000, 0], [1000, 1000], [0, 1000]];
+      f.partes.push({ id: raiz, copia: 0, inteira: true, pontos: f.boneco.length >= 3 ? f.boneco : tudo, aproximado: true });
+    }
+  }
   return { fotos, partes };
 }
 

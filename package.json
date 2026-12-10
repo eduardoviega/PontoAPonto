@@ -23,6 +23,7 @@
     "segmentar": "node --experimental-strip-types --no-warnings src/piloto/segmentar.ts",
     "piloto": "node --experimental-strip-types --no-warnings src/piloto/comparar.ts",
     "recortar": ".venv/Scripts/python scripts/recortar.py",
+    "sam": ".venv/Scripts/python scripts/sam.py",
     "projetos": "node --experimental-strip-types --no-warnings src/projetos.ts"
   },
   "dependencies": {

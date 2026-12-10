@@ -207,7 +207,7 @@ function mudancas(p: Parte, raiz: boolean, passo: number): { nome: string; f: Mu
   const h = p.posicao.alturaRel ?? 0.5;
   for (const d of [passo * 0.5, -passo * 0.5]) lista.push({ nome: `altura no corpo ${d > 0 ? '+' : ''}${Math.round(d * 100)}%`, f: (q) => comPos(q, { alturaRel: Math.min(1, Math.max(0, Math.round(((q.posicao.alturaRel ?? h) + d) * 100) / 100)) }) });
   for (const d of [passo * 80, -passo * 80]) lista.push({ nome: `ângulo ${d > 0 ? '+' : ''}${Math.round(d)}°`, f: (q) => comPos(q, { anguloGraus: Math.round((((q.posicao.anguloGraus ?? 0) + d) % 360 + 360) % 360) }) });
-  if (p.achatada) for (const g of [45, 90, 135]) lista.push({ nome: `gira ${g}°`, f: (q) => comPos(q, { giroGraus: ((q.posicao.giroGraus ?? 0) + g) % 180 }) });
+  if (p.achatada && p.posicao.giroGraus === undefined) for (const g of [45, 90, 135]) lista.push({ nome: `gira ${g}°`, f: (q) => comPos(q, { giroGraus: ((q.posicao.giroGraus ?? 0) + g) % 180 }) });
   if (p.posicao.direcao === 'fora' || p.posicao.direcao === 'frente' || p.posicao.direcao === 'tras') {
     for (const d of [passo * 60, -passo * 60]) lista.push({ nome: `inclinação ${d > 0 ? '+' : ''}${Math.round(d)}°`, f: (q) => comPos(q, { elevacaoGraus: Math.max(-85, Math.min(85, Math.round((q.posicao.elevacaoGraus ?? 0) + d))) }) });
   }
@@ -276,7 +276,25 @@ export function ajustar(analise: AnalisePartes, seg: Segmentacao, opcoes: { pass
     };
     q.espelhar = media(true) > media(false);
   }
-  const antes = avaliar(previa0, quadros, ids);
+  // Peça plana: o giro vem da foto, não da busca. Ela fica de frente para a foto em que aparece maior (o rabo do
+  // Red, de lado). Na busca, uma placa fina perde pontos na foto em que aparece de perfil e o ajuste escolhia um
+  // meio-termo na diagonal, que não está em foto nenhuma.
+  for (let i = 0; i < partes.length; i++) {
+    const p = partes[i]!;
+    if (!p.achatada || p.posicao.giroGraus !== undefined) continue;
+    const k = ids.indexOf(p.id) + 1;
+    const contar = (m: Mapa): number => m.px.reduce((s, v) => s + (v === k ? 1 : 0), 0);
+    const maior = [...quadros].sort((a, b) => contar(b.mapa) - contar(a.mapa))[0];
+    if (!maior || !contar(maior.mapa)) continue;
+    let melhor = 0, area = -1;
+    for (const g of [0, 45, 90, 135]) {
+      partes[i] = comPos(p, { giroGraus: g });
+      const a = contar(mapaDoTresD(montar(), maior.vista, ids, maior.espelhar));
+      if (a > area) { area = a; melhor = g; }
+    }
+    partes[i] = comPos(p, { giroGraus: melhor });
+  }
+  const antes = avaliar(montar(), quadros, ids);
   const penalidade = (): number => PESO_DEGRAUS * partes.reduce((s, p) => s + (p.dimensoesCm.perfil ? degraus(p.dimensoesCm.perfil) : 0), 0);
   let atual = antes.nota - penalidade();
   const passos: string[] = [];

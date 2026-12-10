@@ -106,7 +106,14 @@ function posicaoNa(g: Geometria, p: Ponto): { alturaRel: number; anguloGraus: nu
   const linha = destPts.filter((q) => Math.abs(q[1] - p[1]) <= PASSO * 2);
   const cx = linha.length ? linha.reduce((s, q) => s + q[0], 0) / linha.length : (destCaixa.x0 + destCaixa.x1) / 2;
   const meia = linha.length ? (Math.max(...linha.map((q) => q[0])) - Math.min(...linha.map((q) => q[0]))) / 2 : (destCaixa.x1 - destCaixa.x0) / 2;
-  const u = Math.min(1, Math.max(-1, (p[0] - cx) / Math.max(1, meia)));
+  let u = Math.min(1, Math.max(-1, (p[0] - cx) / Math.max(1, meia)));
+  // Peça ao lado do destino (o centro dela fora do destino, na linha dele): presa na lateral. O encaixe medido cai
+  // para dentro quando o recorte da peça invade um pouco o corpo.
+  if (g.pontos?.length) { // detalhes chamam sem pontos
+    const c: Ponto = [g.pontos.reduce((s, q) => s + q[0], 0) / g.pontos.length, g.pontos.reduce((s, q) => s + q[1], 0) / g.pontos.length];
+    const lc = destPts.filter((q) => Math.abs(q[1] - c[1]) <= PASSO * 2).map((q) => q[0]);
+    if (lc.length && (c[0] < Math.min(...lc) || c[0] > Math.max(...lc)) && Math.abs(u) > 0.3) u = Math.sign(u);
+  }
   const a = (Math.asin(u) * 180) / Math.PI;
   const v = g.f.vista;
   const ang = v === 'costas' ? 180 + a : v === 'frente' ? a : v === 'lado-direito' ? 90 : 270;
