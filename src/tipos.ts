@@ -55,6 +55,11 @@ export interface Posicao {
    * "direita de quem olha" do eixo; com 90 vira um quarto de volta (o leque do rabo visto de lado).
    */
   giroGraus?: number;
+  /**
+   * Inclinação da ponta em graus, com direcao "fora", "frente" ou "tras": 0 = na horizontal, −90 = para baixo,
+   * 90 = para cima (o braço do Patrick sai a uns −35°). Sem isto, a ponta sai na horizontal.
+   */
+  elevacaoGraus?: number;
 }
 
 export type Direcao = 'superficie' | 'baixo' | 'cima' | 'fora' | 'frente' | 'tras';
@@ -98,6 +103,8 @@ interface ParteBase {
    * As medidas são da peça achatada: o "diâmetro" é a largura de lado a lado.
    */
   achatada?: boolean;
+  /** Contorno real da peça achatada, medido na foto (para o 3D e para a divisão em pontas). */
+  recorte?: Recorte;
   /** Trocas de cor ao longo da peça (a primeira faixa começa em 0). Sem faixas, a peça toda usa `cor`. */
   faixas?: FaixaCor[];
   /** Conferência do modelo de decisão, quando houve. */
@@ -158,6 +165,18 @@ export interface Detalhe {
   /** Até 3 camadas por cima (ex.: olho preto com brilho branco). */
   camadas?: CamadaDetalhe[];
   posicao: Posicao;
+}
+
+/**
+ * Contorno de uma peça achatada, em cm, no plano dela: x de um lado a outro (0 = eixo), y ao longo do eixo, de 0
+ * (encaixe no corpo) até o comprimento medido. Lista plana x1, y1, x2, y2, …
+ */
+export interface Recorte {
+  pontos: number[];
+  /** Quantas pontas a peça tem na extremidade solta (topete de 2 penas = 2). */
+  pontas?: number;
+  /** Fração do comprimento, a partir do encaixe, em que a peça se divide nas pontas. */
+  divideEm?: number;
 }
 
 /** Saída da etapa de visão (e entrada da tela de ajuste). */

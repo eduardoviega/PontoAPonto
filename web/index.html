@@ -71,6 +71,7 @@
       <div id="partes" class="partes"></div>
       <h3 class="sub">Detalhes <small>olhos de segurança, bordados, feltro e botões (não têm receita)</small></h3>
       <div id="detalhes" class="partes"></div>
+      <div class="semelhanca" id="semelhanca-ajuste" hidden aria-live="polite"></div>
       <div class="acoes">
         <button id="btn-adicionar" class="secundario">+ Adicionar parte</button>
         <button id="btn-adicionar-detalhe" class="secundario">+ Adicionar detalhe</button>
@@ -108,6 +109,18 @@
           <p class="uso" id="uso"></p>
         </div>
       </div>
+      <section class="diagnostico semelhanca-bloco" id="bloco-semelhanca" hidden aria-labelledby="titulo-semelhanca">
+        <h3 id="titulo-semelhanca">Semelhança com as fotos</h3>
+        <p class="dica">O código compara o 3D (calculado das carreiras) com o recorte de cada foto: a silhueta inteira e cada peça no próprio contorno.
+          Mude as medidas na tela de ajuste e a nota acompanha; ou deixe o código ajustar formato e posição sozinho.</p>
+        <div class="semelhanca" id="semelhanca-resultado"></div>
+        <div class="acoes">
+          <button id="btn-ajustar-fotos" class="primario">Ajustar às fotos</button>
+          <button id="btn-editar-medidas" class="secundario">Editar medidas</button>
+        </div>
+        <p class="msg" id="msg-semelhanca" role="status"></p>
+        <details id="passos-ajuste" hidden><summary>O que o ajuste mudou</summary><ol id="lista-passos"></ol></details>
+      </section>
       <details class="diagnostico" id="bloco-diagnostico">
         <summary>Diagnóstico por etapa <span id="diag-resumo"></span></summary>
         <p class="dica">Cada linha segue uma parte ou um detalhe pelas etapas. Clique numa linha para destacá-la no 3D e compare com as fotos.

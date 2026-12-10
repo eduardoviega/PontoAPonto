@@ -24,6 +24,7 @@ const POSICAO = {
     },
     direcao: { enum: DIRECOES, description: 'Para onde a ponta solta aponta; "superficie" = perpendicular à superfície.' },
     giroGraus: { type: 'number', minimum: 0, maximum: 360, description: 'Giro da peça em volta do próprio eixo (peça achatada).' },
+    elevacaoGraus: { type: 'number', minimum: -90, maximum: 90, description: 'Inclinação da ponta (fora/frente/tras): 0 = horizontal, −90 = baixo, 90 = cima.' },
   },
 } as const;
 
@@ -56,6 +57,10 @@ export const SCHEMA_ANALISE = {
           quantidade: { type: 'integer', minimum: 1, maximum: 20 },
           aberto: { type: 'boolean', description: 'Terminar sem fechar, para encher e costurar.' },
           achatada: { type: 'boolean', description: 'Peça achatada, sem enchimento (orelha, asa, aba).' },
+          recorte: {
+            type: 'object', description: 'Contorno real da peça achatada, medido na foto (cm).',
+            properties: { pontos: { type: 'array', items: { type: 'number' } }, pontas: { type: 'integer', minimum: 1 }, divideEm: { type: 'number', minimum: 0, maximum: 1 } },
+          },
           faixas: {
             type: 'array',
             maxItems: 8,
@@ -158,7 +163,7 @@ const ehMedida = (v: unknown): v is number => typeof v === 'number' && Number.is
 
 const CAMPOS_PARTE = new Set([
   'id', 'nome', 'tipo', 'forma', 'descricao', 'formaMaisProxima', 'cor', 'quantidade', 'aberto', 'dimensoesCm', 'posicao', 'confianca',
-  'achatada', 'faixas', 'conferencia',
+  'achatada', 'faixas', 'conferencia', 'recorte',
 ]);
 const CAMPOS_DETALHE = new Set(['id', 'nome', 'material', 'cor', 'quantidade', 'tamanhoCm', 'forma', 'larguraCm', 'rotacaoGraus', 'camadas', 'posicao']);
 const ehFracao = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
@@ -169,7 +174,7 @@ function errosPosicao(pos: unknown, r: string): string[] {
     return [`${r}: posicao deve ter "presaEm" (id ou null) e "local" (texto).`];
   }
   const erros: string[] = [];
-  for (const k of Object.keys(pos)) if (!['presaEm', 'local', 'alturaRel', 'anguloGraus', 'direcao', 'giroGraus'].includes(k)) erros.push(`${r}: posicao tem campo desconhecido "${k}".`);
+  for (const k of Object.keys(pos)) if (!['presaEm', 'local', 'alturaRel', 'anguloGraus', 'direcao', 'giroGraus', 'elevacaoGraus'].includes(k)) erros.push(`${r}: posicao tem campo desconhecido "${k}".`);
   if (pos.direcao !== undefined && !(DIRECOES as readonly unknown[]).includes(pos.direcao)) erros.push(`${r}: posicao.direcao deve ser um de ${DIRECOES.join(', ')}.`);
   if (pos.alturaRel !== undefined && !ehFracao(pos.alturaRel)) erros.push(`${r}: posicao.alturaRel deve estar entre 0 (base) e 1 (topo).`);
   if (pos.anguloGraus !== undefined && !(typeof pos.anguloGraus === 'number' && pos.anguloGraus >= 0 && pos.anguloGraus <= 360)) {
@@ -208,6 +213,8 @@ export function validarAnalise(dado: unknown): Resultado<AnalisePartes> {
     if (typeof p.confianca !== 'number' || p.confianca < 0 || p.confianca > 1) erros.push(`${r}: confianca deve estar entre 0 e 1.`);
     if (p.aberto !== undefined && typeof p.aberto !== 'boolean') erros.push(`${r}: aberto deve ser booleano.`);
     if (p.achatada !== undefined && typeof p.achatada !== 'boolean') erros.push(`${r}: achatada deve ser booleano.`);
+    if (p.recorte !== undefined && (!ehObjeto(p.recorte) || !Array.isArray(p.recorte.pontos) || p.recorte.pontos.length < 6 ||
+      p.recorte.pontos.some((x) => typeof x !== 'number' || !Number.isFinite(x)))) erros.push(`${r}: recorte.pontos deve ter ao menos 3 pontos (x, y).`);
     if (p.achatada === true && p.aberto === false) erros.push(`${r}: uma peça achatada termina aberta (as bordas são costuradas juntas).`);
     erros.push(...errosPosicao(p.posicao, r));
     if (p.faixas !== undefined) {

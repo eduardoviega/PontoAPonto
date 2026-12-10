@@ -468,7 +468,27 @@ function montarReceita(parte: Parte, forma: Forma, origem: Receita['origem'], te
 /** Receita de uma parte primitiva. Partes livres vão para a IA (ou para gerarFallback). */
 export function gerarParte(parte: Parte, tensao: Tensao = TENSAO_PADRAO): Receita {
   if (parte.tipo !== 'primitiva') throw new Error(`"${parte.id}" é uma parte livre: precisa da IA ou do fallback.`);
-  return montarReceita(parte, parte.forma, 'gerador', tensao);
+  return dividirEmPontas(parte, montarReceita(parte, parte.forma, 'gerador', tensao));
+}
+
+/**
+ * Peça achatada com várias pontas (topete de 2 penas): as primeiras carreiras são feitas em pontas separadas, que
+ * depois se juntam numa volta só (como os dedos de uma luva). A peça aberta começa pela ponta solta, então as pontas
+ * são as carreiras do começo; as contagens ficam as da peça inteira e cada ponta leva a sua parte delas.
+ */
+function dividirEmPontas(parte: Parte, r: Receita): Receita {
+  const n = parte.recorte?.pontas ?? 1;
+  if (n < 2 || !r.achatada) return r;
+  const reais = r.carreiras.filter((c) => c.n > 0);
+  const k = Math.max(1, Math.min(reais.length - 1, Math.round((1 - (parte.recorte?.divideEm ?? 0.5)) * reais.length)));
+  const ultima = reais[k - 1]!;
+  const porPonta = Math.max(6, Math.round(ultima.total / n));
+  const carreiras = r.carreiras.map((c) => {
+    if (c.n === 1) return { ...c, obs: [c.obs, `Carreiras 1 a ${k}: faça ${n} pontas separadas, cada uma com cerca de 1/${n} dos pontos (na carreira ${k}, uns ${porPonta} pontos por ponta).`].filter(Boolean).join(' ') };
+    if (c.n === k + 1) return { ...c, obs: [c.obs, `Junte as ${n} pontas: trabalhe esta carreira em volta de todas, lado a lado.`].filter(Boolean).join(' ') };
+    return c;
+  });
+  return { ...r, carreiras, notas: [...r.notas, `Peça com ${n} pontas, unidas na carreira ${k + 1}.`] };
 }
 
 /** Fallback: gera a parte com a forma básica mais próxima. */

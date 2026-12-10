@@ -177,3 +177,88 @@ export function espelhar(n: { w: number; h: number; px: Uint8Array }): { w: numb
   for (let j = 0; j < n.h; j++) for (let i = 0; i < n.w; i++) px[j * n.w + i] = n.px[j * n.w + (n.w - 1 - i)]!;
   return { ...n, px };
 }
+
+/**
+ * Contorno externo de um conjunto de células (centros numa grade de lado `passo`), em ordem, pelo traçado de vizinhos
+ * de Moore. Buracos são ignorados; só a maior região conectada é seguida (a que contém a célula mais alta à esquerda).
+ */
+export function contornoExterno(pts: readonly Ponto[], passo: number): Ponto[] {
+  if (pts.length < 3) return [...pts];
+  const is = pts.map((p) => Math.round(p[0] / passo - 0.5)), js = pts.map((p) => Math.round(p[1] / passo - 0.5));
+  const i0 = Math.min(...is) - 1, j0 = Math.min(...js) - 1;
+  const L = Math.max(...is) - i0 + 2, A = Math.max(...js) - j0 + 2;
+  const g = new Uint8Array(L * A);
+  is.forEach((i, k) => { g[(js[k]! - j0) * L + (i - i0)] = 1; });
+  const cheio = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < L && j < A && g[j * L + i] === 1;
+  // Começo: primeira célula cheia lendo linha a linha.
+  let inicio = -1;
+  for (let p = 0; p < g.length && inicio < 0; p++) if (g[p]) inicio = p;
+  const viz: [number, number][] = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  const si = inicio % L, sj = (inicio - si) / L;
+  const saida: Ponto[] = [];
+  let ci = si, cj = sj, dir = 6; // chegou "de cima"
+  for (let passos = 0; passos < 20000; passos++) {
+    saida.push([(ci + i0 + 0.5) * passo, (cj + j0 + 0.5) * passo]);
+    let achou = false;
+    for (let k = 0; k < 8; k++) {
+      const d = (dir + 6 + k) % 8; // começa à esquerda de onde veio
+      const [di, dj] = viz[d]!;
+      if (cheio(ci + di, cj + dj)) { ci += di; cj += dj; dir = d; achou = true; break; }
+    }
+    if (!achou || (ci === si && cj === sj && saida.length > 2)) break;
+  }
+  return saida;
+}
+
+/** Simplifica uma linha fechada (Douglas–Peucker), mantendo desvios maiores que `tol`. */
+export function simplificar(poly: readonly Ponto[], tol: number): Ponto[] {
+  if (poly.length < 5) return [...poly];
+  const aberta = (cadeia: readonly Ponto[]): Ponto[] => {
+    if (cadeia.length < 3) return [...cadeia];
+    const [x1, y1] = cadeia[0]!, [x2, y2] = cadeia.at(-1)!;
+    const len = Math.hypot(x2 - x1, y2 - y1) || 1e-9;
+    let pior = -1, dist = tol;
+    for (let k = 1; k + 1 < cadeia.length; k++) {
+      const [x, y] = cadeia[k]!;
+      const d = Math.abs((x2 - x1) * (y1 - y) - (x1 - x) * (y2 - y1)) / len;
+      if (d > dist) { dist = d; pior = k; }
+    }
+    if (pior < 0) return [cadeia[0]!, cadeia.at(-1)!];
+    return [...aberta(cadeia.slice(0, pior + 1)).slice(0, -1), ...aberta(cadeia.slice(pior))];
+  };
+  // Corta a linha fechada no ponto mais longe do primeiro e simplifica as duas metades.
+  let longe = 0, dMax = 0;
+  poly.forEach((p, k) => { const d = Math.hypot(p[0] - poly[0]![0], p[1] - poly[0]![1]); if (d > dMax) { dMax = d; longe = k; } });
+  const ida = aberta(poly.slice(0, longe + 1));
+  const volta = aberta([...poly.slice(longe), poly[0]!]);
+  return [...ida.slice(0, -1), ...volta.slice(0, -1)];
+}
+
+/** Triângulos de um polígono simples (corte de orelhas); índices dos vértices. */
+export function triangular(poly: readonly Ponto[]): [number, number, number][] {
+  const n = poly.length;
+  if (n < 3) return [];
+  const area = poly.reduce((s, p, k) => { const q = poly[(k + 1) % n]!; return s + p[0] * q[1] - q[0] * p[1]; }, 0);
+  const idx = Array.from({ length: n }, (_, k) => k);
+  if (area < 0) idx.reverse(); // anti-horário
+  const tris: [number, number, number][] = [];
+  const cruz = (a: Ponto, b: Ponto, c: Ponto): number => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const dentro = (p: Ponto, a: Ponto, b: Ponto, c: Ponto): boolean => cruz(a, b, p) >= 0 && cruz(b, c, p) >= 0 && cruz(c, a, p) >= 0;
+  let guarda = 0;
+  while (idx.length > 3 && guarda++ < 5000) {
+    let cortou = false;
+    for (let k = 0; k < idx.length; k++) {
+      const ia = idx[(k + idx.length - 1) % idx.length]!, ib = idx[k]!, ic = idx[(k + 1) % idx.length]!;
+      const a = poly[ia]!, b = poly[ib]!, c = poly[ic]!;
+      if (cruz(a, b, c) <= 0) continue; // vértice côncavo
+      if (idx.some((q) => q !== ia && q !== ib && q !== ic && dentro(poly[q]!, a, b, c))) continue;
+      tris.push([ia, ib, ic]);
+      idx.splice(k, 1);
+      cortou = true;
+      break;
+    }
+    if (!cortou) break; // polígono degenerado: o que sobrou vai em leque
+  }
+  for (let k = 1; k + 1 < idx.length; k++) tris.push([idx[0]!, idx[k]!, idx[k + 1]!]);
+  return tris;
+}

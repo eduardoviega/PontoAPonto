@@ -155,3 +155,14 @@ details li { font-size: .8rem; }
   .foto-grid, .resultado-grid { grid-template-columns: 1fr; }
   #cena { height: 320px; }
 }
+
+/* Semelhança com as fotos (piloto "medir a foto") */
+.semelhanca { display: grid; gap: 6px; margin: 12px 0; }
+.semelhanca .geral { font: 600 1.05rem/1.2 var(--body); }
+.semelhanca .geral b { font-size: 1.4rem; }
+.semelhanca .peca { display: grid; grid-template-columns: minmax(90px, 160px) 1fr 3.5em; align-items: center; gap: 8px; font-size: .85rem; }
+.semelhanca .barra { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.semelhanca .barra span { display: block; height: 100%; background: var(--ok); }
+.semelhanca .barra span.media { background: var(--warn); }
+.semelhanca .barra span.baixa { background: #c8322f; }
+.semelhanca .delta { color: var(--muted); font-size: .8rem; }

@@ -25,6 +25,7 @@ import { modeloDoAmbiente, modelosUsados } from './ia/cliente.ts';
 import type { Imagem, ModeloIA, TipoImagem } from './ia/cliente.ts';
 import { gerarProjeto } from './pipeline.ts';
 import { ehPrincipal } from './principal.ts';
+import { ajustarAsFotos, segmentacaoSalva, semelhanca } from './piloto/servico.ts';
 import { PASTA_FOTOS, fotosDoBoneco, lerAnalise, lerProjetoSalvo, listarAnalises } from './projetos.ts';
 import { VISTAS_REVISAO, revisarPrevia, type VistaRevisao } from './ia/revisao.ts';
 
@@ -188,6 +189,19 @@ export function criarServidor(ia: ModeloIA | undefined) {
           return responder(res, 200, await revisarPrevia(ia, { fotos, vistas, analise: v.valor }));
         } catch (e) {
           throw new ErroHTTP(502, e instanceof Error ? `A revisão falhou: ${e.message.split('\n')[0]}` : 'A revisão falhou.');
+        }
+      }
+      if (req.method === 'POST' && (url.pathname === '/api/semelhanca' || url.pathname === '/api/ajustar-fotos')) {
+        // Piloto "medir a foto": compara o 3D com a segmentação salva do boneco (sem IA).
+        const c = await lerJSON(req);
+        const v = validarAnalise(c.analise);
+        if (!v.ok) throw new ErroHTTP(422, 'As partes têm problemas. Corrija e tente de novo.', v.erros);
+        const seg = typeof c.nome === 'string' ? await segmentacaoSalva(c.nome) : undefined;
+        if (!seg) throw new ErroHTTP(404, 'Este boneco não tem fotos segmentadas (rode "npm run segmentar <boneco>").');
+        try {
+          return responder(res, 200, url.pathname === '/api/semelhanca' ? semelhanca(v.valor, seg) : ajustarAsFotos(v.valor, seg));
+        } catch (e) {
+          throw new ErroHTTP(422, e instanceof Error ? e.message.split('\n')[0]! : 'Não foi possível comparar com as fotos.');
         }
       }
       if (req.method === 'GET' && url.pathname === '/api/salvos') return responder(res, 200, listarSalvos());

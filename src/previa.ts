@@ -38,6 +38,12 @@ export interface PecaPrevia {
   escalaXZ: [number, number];
   /** Giro em volta do próprio eixo, aplicado antes de alinhar o eixo (peça achatada virada para outro lado). */
   giroGraus?: number;
+  /**
+   * Peça achatada com contorno medido: polígono no plano local (x de lado a lado, y ao longo do eixo, no mesmo
+   * sentido do perfil), desenhado com `espessura` em z no lugar do torneado. Mesma altura e largura da receita.
+   */
+  recorte?: [number, number][];
+  espessura?: number;
   instancias: InstanciaPrevia[];
 }
 
@@ -305,10 +311,15 @@ const ESPESSURA: Record<MaterialDetalhe, number> = { 'olho-de-seguranca': 0, bor
  * Direção da ponta solta da peça. "superficie" (ou nada) mantém a perpendicular d; as outras viram direções do
  * mundo, inclinadas um pouco para fora da peça de destino para não atravessá-la.
  */
-export function direcaoDaPonta(direcao: Direcao | undefined, d: Vec3): Vec3 {
+export function direcaoDaPonta(direcao: Direcao | undefined, d: Vec3, elevacaoGraus?: number): Vec3 {
   if (!direcao || direcao === 'superficie') return d;
   const hd: Vec3 = [d[0], 0, d[2]];
   const h = norma(hd) < 0.15 ? ([0, 0, 1] as Vec3) : unit(hd);
+  if (elevacaoGraus !== undefined && (direcao === 'fora' || direcao === 'frente' || direcao === 'tras')) {
+    const base: Vec3 = direcao === 'fora' ? h : direcao === 'frente' ? unit([h[0] * 0.3, 0, 1]) : unit([h[0] * 0.3, 0, -1]);
+    const a = (elevacaoGraus * Math.PI) / 180;
+    return unit(somar(escalar(base, Math.cos(a)), [0, Math.sin(a), 0]));
+  }
   switch (direcao) {
     case 'baixo': return unit(somar([0, -1, 0], escalar(h, 0.35)));
     case 'cima': return unit(somar([0, 1, 0], escalar(h, 0.35)));
@@ -341,7 +352,9 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
     }
     // Peça achatada: as duas camadas encostam e a largura vira meia volta (π·r = 2r · π/2), fina no eixo local z.
     if (r.achatada || p.achatada) escalaXZ = [Math.PI / 2, 0.25];
+    const recorte = p.achatada && p.recorte && p.recorte.pontos.length >= 6 ? recorteNaPeca(p.recorte.pontos, perfil, !!r.aberto) : undefined;
     pecas.set(p.id, {
+      ...(recorte ?? {}),
       parteId: p.id, nome: p.nome, cor: corParaHex(p.cor), perfil, segmentos: segmentosDaReceita(r, perfil.length), escalaXZ,
       ...(p.posicao.giroGraus ? { giroGraus: p.posicao.giroGraus } : {}), instancias: [],
     });
@@ -419,7 +432,7 @@ function posicionar(p: Parte, destino?: PecaPrevia, mDestino?: Medida, peca?: Pe
     const base = destino.instancias[umPorDestino ? k : 0]!;
     const enc = encaixe(p.posicao, k, p.quantidade, destino, mDestino, base, umPorDestino, m.raio);
     const superficie = enc.superficie;
-    const d = direcaoDaPonta(p.posicao.direcao, enc.d);
+    const d = direcaoDaPonta(p.posicao.direcao, enc.d, p.posicao.elevacaoGraus);
     const fechada = (peca.perfil.at(-1)?.[0] ?? 0) === 0;
     if (fechada && p.posicao.direcao && p.posicao.direcao !== 'superficie') {
       // Peça fechada com direção dada (rabo cheio caído, chifre): cresce da superfície para a direção pedida.
@@ -448,6 +461,23 @@ function posicionar(p: Parte, destino?: PecaPrevia, mDestino?: Medida, peca?: Pe
       peca.instancias.push({ origem: arred(origem), eixo: arred(escalar(d, -1)) });
     }
   }
+}
+
+/**
+ * Contorno medido (cm, y do encaixe até a ponta) no espaço da peça: a altura e a largura passam a ser as da receita
+ * (o 3D continua mostrando o que a receita faz) e y segue o sentido do perfil (peça aberta começa pela ponta solta).
+ */
+function recorteNaPeca(pontos: number[], perfil: [number, number][], aberto: boolean): { recorte: [number, number][]; espessura: number } {
+  const pts: [number, number][] = [];
+  for (let i = 0; i + 1 < pontos.length; i += 2) pts.push([pontos[i]!, pontos[i + 1]!]);
+  const H = perfil.at(-1)?.[1] ?? 1;
+  const rMax = Math.max(...perfil.map(([x]) => x), 0.1);
+  const comp = Math.max(...pts.map((p) => p[1]), 0.1);
+  const xMin = Math.min(...pts.map((p) => p[0])), xMax = Math.max(...pts.map((p) => p[0]));
+  // Largura da peça achatada = meia volta da maior carreira (π·r).
+  const sx = (Math.PI * rMax) / Math.max(0.1, xMax - xMin);
+  const recorte = pts.map(([x, y]): [number, number] => [Number((x * sx).toFixed(3)), Number((aberto ? H * (1 - y / comp) : (H * y) / comp).toFixed(3))]);
+  return { recorte, espessura: Number(Math.max(0.25, rMax * 0.45).toFixed(3)) };
 }
 
 /** Peça aberta e rasa (altura ≤ 1/4 da maior medida): costurada por cima do destino, como barriga ou mancha. */

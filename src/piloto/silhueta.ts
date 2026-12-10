@@ -3,7 +3,7 @@
 // mas só projeta os triângulos numa máscara: dá para medir no servidor, sem Chrome.
 
 import type { Previa, Vec3 } from '../previa.ts';
-import { type Mascara, type Ponto, espelhar, iou, mascaraVazia, normalizar, preencherTriangulo } from './mascara.ts';
+import { type Mascara, type Ponto, espelhar, iou, mascaraVazia, normalizar, preencherTriangulo, triangular } from './mascara.ts';
 
 export type Vista = 'frente' | 'lado' | 'costas';
 
@@ -35,6 +35,23 @@ export function triangulosDaPrevia(previa: Previa, lados = 24): [Vec3, Vec3, Vec
     const g = ((peca.giroGraus ?? 0) * Math.PI) / 180, cg = Math.cos(g), sg = Math.sin(g);
     for (const inst of peca.instancias) {
       const girar = girarDoCima(inst.eixo);
+      if (peca.recorte) {
+        // Placa com o contorno medido: frente, verso e laterais.
+        const e = (peca.espessura ?? 0.3) / 2;
+        const no = ([x, y]: [number, number], z: number): Vec3 => {
+          const [wx, wy, wz] = girar([x * cg + z * sg, y, -x * sg + z * cg]);
+          return [wx + inst.origem[0], wy + inst.origem[1], wz + inst.origem[2]];
+        };
+        const pol = peca.recorte;
+        for (const [a, b, c] of triangular(pol)) {
+          tris.push([no(pol[a]!, e), no(pol[b]!, e), no(pol[c]!, e)], [no(pol[a]!, -e), no(pol[c]!, -e), no(pol[b]!, -e)]);
+        }
+        pol.forEach((p, k) => {
+          const q = pol[(k + 1) % pol.length]!;
+          tris.push([no(p, e), no(q, e), no(p, -e)], [no(q, e), no(q, -e), no(p, -e)]);
+        });
+        continue;
+      }
       const mundo = (r: number, y: number, k: number): Vec3 => {
         const a = (2 * Math.PI * k) / lados;
         const lx = r * Math.sin(a) * sx, lz = r * Math.cos(a) * sz;

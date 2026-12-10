@@ -22,11 +22,15 @@ export interface ContornoParte {
   pontos: Ponto[];
 }
 
+export interface ContornoDetalhe { id: string; copia: number; pontos: Ponto[] }
+
 export interface FotoSegmentada {
   indice: number;
   vista: VistaFoto;
   boneco: Ponto[];
   partes: ContornoParte[];
+  /** Contornos dos detalhes (olhos, sobrancelhas, boca); segmentações antigas não têm. */
+  detalhes?: ContornoDetalhe[];
   /** Máscara exata do boneco (recorte automático), quando existe. Não vem da IA. */
   mascara?: Mascara;
 }
@@ -71,7 +75,7 @@ export const SCHEMA_SEGMENTACAO = {
       type: 'array',
       items: {
         type: 'object', additionalProperties: false,
-        required: ['indice', 'vista', 'boneco', 'partes'],
+        required: ['indice', 'vista', 'boneco', 'partes', 'detalhes'],
         properties: {
           indice: { type: 'integer', description: 'Posição da foto, começando em 1.' },
           vista: { type: 'string', enum: VISTAS_FOTO },
@@ -86,6 +90,22 @@ export const SCHEMA_SEGMENTACAO = {
                 copia: { type: 'integer', description: '0 = a peça à direita de quem olha a foto (ou a única), 1 = a outra.' },
                 inteira: { type: 'boolean', description: 'false se parte da peça está escondida atrás de outra.' },
                 pontos: poligono('Contorno só desta peça, como aparece na foto.'),
+              },
+            },
+          },
+          detalhes: {
+            type: 'array',
+            description: 'Detalhes da lista (olhos, sobrancelhas, boca, bordados) visíveis nesta foto.',
+            items: {
+              type: 'object', additionalProperties: false,
+              required: ['id', 'copia', 'pontos'],
+              properties: {
+                id: { type: 'string' },
+                copia: { type: 'integer', description: '0 = o da direita de quem olha a foto (ou o único), 1 = o outro.' },
+                pontos: {
+                  type: 'array', items: { type: 'integer' },
+                  description: 'Contorno do detalhe: x1, y1, x2, y2, … em inteiros de 0 a 1000, 6 a 16 pontos seguindo a borda dele.',
+                },
               },
             },
           },
@@ -106,7 +126,8 @@ export const SISTEMA_SEGMENTACAO = [
   'a construção ("volta" = crochetada em volta e cheia; "achatada" = feita em volta e achatada, sem enchimento,',
   'como orelha ou asa; "aplique" = peça rasa costurada por cima, como barriga ou mancha) e onde está presa.',
   'Use os ids da leitura atual. Pode acrescentar uma peça que faltou (id novo) ou deixar de fora uma que não existe.',
-  'Olhos, bocas e bordados pequenos não são peças: ignore.',
+  'Olhos, sobrancelhas, bocas e bordados não são peças: contorne cada um em "detalhes" de cada foto em que aparece,',
+  'com o id da lista de detalhes (copia 0 = o da direita de quem olha).',
 ].join('\n');
 
 const ehObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -134,6 +155,9 @@ export function converterSegmentacao(valor: unknown): Segmentacao {
     partes: (Array.isArray(f.partes) ? f.partes : []).filter(ehObj).map((c) => ({
       id: String(c.id ?? ''), copia: Number(c.copia) === 1 ? 1 : 0, inteira: c.inteira !== false, pontos: pontosDe(c.pontos),
     })).filter((c) => c.id && c.pontos.length >= 3),
+    detalhes: (Array.isArray(f.detalhes) ? f.detalhes : []).filter(ehObj).map((c) => ({
+      id: String(c.id ?? ''), copia: Number(c.copia) === 1 ? 1 : 0, pontos: pontosDe(c.pontos),
+    })).filter((c) => c.id && c.pontos.length >= 3),
   }));
   return { fotos, partes };
 }
@@ -143,7 +167,8 @@ export async function segmentarFotos(ia: ModeloIA, imagens: Imagem[], analise: A
   const r = await ia.gerarJSON({
     etapa: 'segmentação',
     sistema: SISTEMA_SEGMENTACAO,
-    texto: [`São ${imagens.length} fotos do mesmo boneco, na ordem.`, 'Leitura atual das peças:', ...lista].join('\n'),
+    texto: [`São ${imagens.length} fotos do mesmo boneco, na ordem.`, 'Leitura atual das peças:', ...lista,
+      'Detalhes (contorne em "detalhes"):', ...(analise.detalhes ?? []).map((d) => `- ${d.id}: ${d.nome}, quantidade ${d.quantidade}`)].join('\n'),
     imagens,
     schema: SCHEMA_SEGMENTACAO as unknown as Record<string, unknown>,
     temperatura: TEMPERATURA.visao,

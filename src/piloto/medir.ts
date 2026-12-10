@@ -6,8 +6,8 @@
 //   altura e ângulo nela, direção da ponta solta.
 // A cor, as faixas e os detalhes continuam vindo da leitura atual (mesmos ids).
 
-import type { AnalisePartes, Direcao, Parte } from '../tipos.ts';
-import { type Mascara, type Ponto, caixaDe, eixoPrincipal, fatiar, mascaraVazia, pontosDa, preencherPoligono } from './mascara.ts';
+import type { AnalisePartes, Detalhe, Direcao, Parte, Recorte } from '../tipos.ts';
+import { type Mascara, type Ponto, caixaDe, contornoExterno, eixoPrincipal, fatiar, mascaraVazia, pontosDa, preencherPoligono, simplificar } from './mascara.ts';
 import type { ContornoParte, FotoSegmentada, Segmentacao } from './segmentacao.ts';
 import { caixaDoBoneco, regiao } from './particao.ts';
 
@@ -78,7 +78,12 @@ function geometria(f: FotoSegmentada, c: ContornoParte, dest: ContornoParte | un
   const destPts = dest ? regiao(f, dest, dest.id === raizId) : [];
   const destCaixa = destPts.length ? caixaDe(destPts) : caixaDoBoneco(f);
   const destCentro: Ponto = [(destCaixa.x0 + destCaixa.x1) / 2, (destCaixa.y0 + destCaixa.y1) / 2];
-  const eixo = eixoPrincipal(pontos);
+  // Eixo: a direção em que a peça sai do destino (do centro dele para o centro da peça). Sem destino, o eixo mais
+  // comprido. O eixo mais comprido engana em peça larga e curta (o bico do Red, de lado, é mais alto que comprido).
+  const pca = eixoPrincipal(pontos);
+  const rx = pca.centro[0] - destCentro[0], ry = pca.centro[1] - destCentro[1];
+  const rn = Math.hypot(rx, ry);
+  const eixo = destPts.length && rn > PASSO ? { centro: pca.centro, dir: [rx / rn, ry / rn] as Ponto, perp: [-ry / rn, rx / rn] as Ponto } : pca;
   const fat = fatiar(pontos, eixo, N, PASSO);
   const ponta = (t: number): Ponto => [eixo.centro[0] + eixo.dir[0] * t, eixo.centro[1] + eixo.dir[1] * t];
   const dist = (p: Ponto): number => Math.hypot(p[0] - destCentro[0], p[1] - destCentro[1]);
@@ -106,6 +111,94 @@ function posicaoNa(g: Geometria, p: Ponto): { alturaRel: number; anguloGraus: nu
   const v = g.f.vista;
   const ang = v === 'costas' ? 180 + a : v === 'frente' ? a : v === 'lado-direito' ? 90 : 270;
   return { alturaRel: Math.round(alturaRel * 100) / 100, anguloGraus: Math.round(((ang % 360) + 360) % 360) };
+}
+
+/**
+ * Contorno de uma peça achatada no plano dela (cm): x de lado a lado, y do encaixe (0) até a ponta solta.
+ * Também conta as pontas: faixas perto da ponta solta em que a peça aparece em 2 ou mais pedaços separados.
+ */
+function recorteDe(g: Geometria): Recorte | undefined {
+  if (g.pontos.length < 6) return undefined;
+  // Eixo: do centro da peça de destino para o centro da peça (a direção em que ela sai do corpo). O eixo mais
+  // comprido da peça engana quando ela tem pontas lado a lado (o topete de 2 penas é mais largo que alto).
+  const cx = g.pontos.reduce((s, p) => s + p[0], 0) / g.pontos.length, cy = g.pontos.reduce((s, p) => s + p[1], 0) / g.pontos.length;
+  const dx0 = cx - (g.destCaixa.x0 + g.destCaixa.x1) / 2, dy0 = cy - (g.destCaixa.y0 + g.destCaixa.y1) / 2;
+  const n = Math.hypot(dx0, dy0);
+  if (n < PASSO) return undefined;
+  const u: Ponto = [dx0 / n, dy0 / n], v: Ponto = [-u[1], u[0]];
+  // Encaixe: o ponto da peça mais para trás nesse eixo, na linha do centro.
+  const tMin = Math.min(...g.pontos.map((p) => (p[0] - cx) * u[0] + (p[1] - cy) * u[1]));
+  const ex = cx + u[0] * tMin, ey = cy + u[1] * tMin;
+  const local = ([x, y]: Ponto): Ponto => [((x - ex) * v[0] + (y - ey) * v[1]) * g.k, Math.max(0, ((x - ex) * u[0] + (y - ey) * u[1]) * g.k)];
+  const contorno = simplificar(contornoExterno(g.pontos, PASSO), PASSO * 0.9).map(local);
+  if (contorno.length < 3) return undefined;
+  // Pontas: em cada faixa ao longo do eixo, quantos pedaços separados (vão maior que 1,5 célula).
+  const comp = Math.max(...contorno.map((p) => p[1]));
+  const FAIXAS = 16;
+  const pedacos: number[] = [];
+  const pl = g.pontos.map(local);
+  for (let k = 0; k < FAIXAS; k++) {
+    const y0 = (comp * k) / FAIXAS, y1 = (comp * (k + 1)) / FAIXAS;
+    const xs = pl.filter((p) => p[1] >= y0 && p[1] < y1).map((p) => p[0]).sort((a, b) => a - b);
+    let c = xs.length ? 1 : 0;
+    for (let i = 1; i < xs.length; i++) if (xs[i]! - xs[i - 1]! > PASSO * 1.5 * g.k) c++;
+    pedacos.push(c);
+  }
+  // Bloco contínuo de faixas com 2+ pedaços que vai até a ponta solta (ignora a última faixa, às vezes vazia).
+  let inicio = FAIXAS;
+  for (let k = FAIXAS - 1; k >= 0; k--) {
+    if (pedacos[k]! >= 2) inicio = k;
+    else if (k < FAIXAS - 2) break;
+  }
+  const blocoPontas = pedacos.slice(inicio).filter((c) => c >= 2);
+  const pontas = blocoPontas.length >= FAIXAS * 0.25 ? Math.round(blocoPontas.reduce((s, c) => s + c, 0) / blocoPontas.length) : 1;
+  return {
+    pontos: contorno.flatMap(([x, y]) => [r1(x), r1(y)]),
+    ...(pontas > 1 ? { pontas, divideEm: Math.round((inicio / FAIXAS) * 100) / 100 } : {}),
+  };
+}
+
+/**
+ * Detalhe (olho, sobrancelha, boca) medido no contorno que a IA desenhou: tamanho e largura pelos eixos do contorno,
+ * giro pelo eixo maior, altura e ângulo pelo centro dele na peça onde está. Forma, material, cor e camadas ficam os da
+ * leitura. A cópia 0 (à direita de quem olha) dá a posição; o par espelha.
+ */
+function medirDetalhe(
+  d: Detalhe, fotos: (FotoSegmentada | undefined)[], esc: Map<number, number>,
+  contorno: (f: FotoSegmentada | undefined, id: string) => ContornoParte | undefined, raizId: string,
+): { detalhe: Detalhe; nota: string } | undefined {
+  for (const f of fotos) {
+    if (!f || !esc.has(f.indice)) continue;
+    const c = (f.detalhes ?? []).filter((x) => x.id === d.id).sort((a, b) => a.copia - b.copia)[0];
+    if (!c) continue;
+    const k = esc.get(f.indice)!;
+    const pontos = pontosDa(mascaraDe(c.pontos));
+    if (pontos.length < 2) continue;
+    const e = eixoPrincipal(pontos);
+    const t = pontos.map(([x, y]) => (x - e.centro[0]) * e.dir[0] + (y - e.centro[1]) * e.dir[1]);
+    const s = pontos.map(([x, y]) => (x - e.centro[0]) * e.perp[0] + (y - e.centro[1]) * e.perp[1]);
+    const maior = (Math.max(...t) - Math.min(...t) + PASSO) * k, menor = (Math.max(...s) - Math.min(...s) + PASSO) * k;
+    // Giro visto de frente, anti-horário a partir da horizontal, entre −90° e 90°.
+    let giro = (Math.atan2(-e.dir[1], e.dir[0]) * 180) / Math.PI;
+    if (giro > 90) giro -= 180;
+    if (giro <= -90) giro += 180;
+    const destC = d.posicao.presaEm ? contorno(f, d.posicao.presaEm) : undefined;
+    const destPts = destC ? regiao(f, destC, destC.id === raizId) : [];
+    const g = { f, destPts, destCaixa: destPts.length ? caixaDe(destPts) : caixaDoBoneco(f) } as Geometria;
+    const pos = posicaoNa(g, e.centro);
+    const circulo = !d.forma || d.forma === 'circulo';
+    const tamanhoCm = r1(Math.max(0.3, circulo ? (maior + menor) / 2 : maior));
+    const detalhe: Detalhe = {
+      ...d, tamanhoCm,
+      ...(circulo ? {} : { larguraCm: r1(Math.max(0.1, menor)), rotacaoGraus: Math.round(giro) }),
+      posicao: { ...d.posicao, ...pos },
+    };
+    return {
+      detalhe,
+      nota: `${d.id} (detalhe): ${tamanhoCm} cm${circulo ? '' : ` × ${r1(menor)} cm, giro ${Math.round(giro)}°`}, na foto ${f.indice} (${f.vista}): altura ${Math.round(pos.alturaRel * 100)}%, ${pos.anguloGraus}°.`,
+    };
+  }
+  return undefined;
 }
 
 export interface Medicao {
@@ -206,10 +299,15 @@ export function medirAnalise(seg: Segmentacao, base: AnalisePartes): Medicao {
     // Peça vista de frente que não aparece de costas (ou vice-versa) fica na frente (atrás) do boneco.
     const naFrente = vistas.some((v) => v.f.vista === 'frente') && (!vistas.some((v) => v.f.vista === 'costas') ||
       (vistas.find((v) => v.f.vista === 'frente')!.area >= vistas.find((v) => v.f.vista === 'costas')!.area));
+    // Inclinação da ponta na foto (y da imagem cresce para baixo): 0 = horizontal, −90 = para baixo.
+    const elev = Math.round((Math.atan2(-dy, Math.abs(dx)) * 180) / Math.PI);
     let direcao: Direcao;
-    if (Math.abs(dy) > Math.abs(dx) * 1.2) direcao = dy > 0 ? 'baixo' : 'cima';
-    else if (ehLado(g)) direcao = naFrente ? 'frente' : 'tras';
-    else direcao = 'fora';
+    let elevacaoGraus: number | undefined;
+    if (Math.abs(elev) > 70) direcao = dy > 0 ? 'baixo' : 'cima';
+    else {
+      direcao = ehLado(g) ? (naFrente ? 'frente' : 'tras') : 'fora';
+      elevacaoGraus = elev;
+    }
 
     // Altura no destino pela vista escolhida; ângulo em volta pela vista de frente/costas.
     const pos = posicaoNa(g, g.encaixe);
@@ -245,17 +343,31 @@ export function medirAnalise(seg: Segmentacao, base: AnalisePartes): Medicao {
       notas.push(`${id}: bola de ${d} cm (comprimento ${r1(g.comprimento)} × largura ${r1(maxD)} cm, foto ${g.f.indice}, ${g.f.vista}): altura ${Math.round(pos.alturaRel * 100)}%, ${pos.anguloGraus}°.`);
       continue;
     }
+    // Peça achatada: contorno real, na vista em que ela aparece maior (a face larga).
+    // Vista do recorte: a que mostra mais pontas; empate, a de maior área (a face larga).
+    const candidatosRecorte = achatada ? vistas.map((v) => ({ v, r: recorteDe(v) })).filter((x): x is { v: Geometria; r: Recorte } => !!x.r)
+      .sort((a, b) => (b.r.pontas ?? 1) - (a.r.pontas ?? 1) || b.v.area - a.v.area) : [];
+    const face = candidatosRecorte[0]?.v;
+    const recorte = candidatosRecorte[0]?.r;
     partes.push({
       ...comum, tipo: 'primitiva', forma: 'perfil', aberto: aberta, ...(achatada ? { achatada: true } : {}),
+      ...(recorte ? { recorte } : {}),
       dimensoesCm: { altura: r1(Math.max(g.comprimento, 0.6)), perfil },
-      posicao: { presaEm: destinoId, local: base0.posicao.local, ...pos, direcao },
+      posicao: { presaEm: destinoId, local: base0.posicao.local, ...pos, direcao, ...(elevacaoGraus !== undefined ? { elevacaoGraus } : {}) },
     } as Parte);
     notas.push(`${id}: ${achatada ? 'achatada, ' : ''}${aberta ? 'aberta' : 'fechada'}, perfil ${perfil.join(' / ')} cm, comprimento ${r1(g.comprimento)} cm ` +
-      `(foto ${g.f.indice}, ${g.f.vista}${outra ? `; largura cruzada da foto ${outra.f.indice}` : ''}): altura ${Math.round(pos.alturaRel * 100)}%, ${pos.anguloGraus}°, aponta ${direcao}.`);
+      `(foto ${g.f.indice}, ${g.f.vista}${outra ? `; largura cruzada da foto ${outra.f.indice}` : ''}): altura ${Math.round(pos.alturaRel * 100)}%, ${pos.anguloGraus}°, aponta ${direcao}${elevacaoGraus !== undefined ? ` (${elevacaoGraus}°)` : ''}` +
+      (recorte ? `; recorte de ${recorte.pontos.length / 2} pontos da foto ${face!.f.indice}${(recorte.pontas ?? 1) > 1 ? `, ${recorte.pontas} pontas a partir de ${Math.round((recorte.divideEm ?? 0) * 100)}%` : ''}` : '') + '.');
   }
 
   // Detalhes presos em peças que sumiram vão para a peça principal.
   const existentes = new Set(partes.map((p) => p.id));
-  const detalhes = (base.detalhes ?? []).map((d) => (d.posicao.presaEm && !existentes.has(d.posicao.presaEm) ? { ...d, posicao: { ...d.posicao, presaEm: raiz.id } } : d));
+  const detalhes = (base.detalhes ?? []).map((d0) => {
+    const d = d0.posicao.presaEm && !existentes.has(d0.posicao.presaEm) ? { ...d0, posicao: { ...d0.posicao, presaEm: raiz.id } } : d0;
+    const medido = medirDetalhe(d, [frente, costas, lado], esc, contorno, raiz.id);
+    if (!medido) return d;
+    notas.push(medido.nota);
+    return medido.detalhe;
+  });
   return { analise: { ...base, partes, ...(detalhes.length ? { detalhes } : {}) }, notas };
 }

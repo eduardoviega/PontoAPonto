@@ -203,6 +203,9 @@ function mudancas(p: Parte, raiz: boolean, passo: number): { nome: string; f: Mu
   for (const d of [passo * 0.5, -passo * 0.5]) lista.push({ nome: `altura no corpo ${d > 0 ? '+' : ''}${Math.round(d * 100)}%`, f: (q) => comPos(q, { alturaRel: Math.min(1, Math.max(0, Math.round(((q.posicao.alturaRel ?? h) + d) * 100) / 100)) }) });
   for (const d of [passo * 80, -passo * 80]) lista.push({ nome: `ângulo ${d > 0 ? '+' : ''}${Math.round(d)}°`, f: (q) => comPos(q, { anguloGraus: Math.round((((q.posicao.anguloGraus ?? 0) + d) % 360 + 360) % 360) }) });
   if (p.achatada) for (const g of [45, 90, 135]) lista.push({ nome: `gira ${g}°`, f: (q) => comPos(q, { giroGraus: ((q.posicao.giroGraus ?? 0) + g) % 180 }) });
+  if (p.posicao.direcao === 'fora' || p.posicao.direcao === 'frente' || p.posicao.direcao === 'tras') {
+    for (const d of [passo * 60, -passo * 60]) lista.push({ nome: `inclinação ${d > 0 ? '+' : ''}${Math.round(d)}°`, f: (q) => comPos(q, { elevacaoGraus: Math.max(-85, Math.min(85, Math.round((q.posicao.elevacaoGraus ?? 0) + d))) }) });
+  }
   for (const dir of DIRECOES) if (dir !== p.posicao.direcao) lista.push({ nome: `aponta ${dir}`, f: (q) => comPos(q, { direcao: dir as Direcao }) });
   return lista;
 }

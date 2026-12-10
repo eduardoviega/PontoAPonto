@@ -39,7 +39,7 @@ function textoParaCamadas(t) {
 
 const MAX_FOTOS = 5;
 const LADO_MAX = 1600; // px: reduz cada foto no navegador antes de enviar (foto de celular pode ir direto)
-const estado = { iaDisponivel: false, fotos: [], urlsFotos: [], analise: null, projeto: null, revisao: null };
+const estado = { iaDisponivel: false, fotos: [], urlsFotos: [], analise: null, projeto: null, revisao: null, nome: null, notaAnterior: null };
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -144,6 +144,7 @@ $('btn-analisar').addEventListener('click', async () => {
       : r.conferencia ? ` (Conferência com o modelo de decisão indisponível: ${r.conferencia.motivo})` : '';
     $('msg-foto').textContent = `Encontrei ${r.analise.partes.length} partes${nDet ? ` e ${nDet} detalhe(s)` : ''}` +
       (r.tentativas > 1 ? ` (precisei de ${r.tentativas} tentativas).` : '.') + conf;
+    estado.nome = null; // fotos novas: sem segmentação salva para comparar
     abrirAjuste(r.analise);
     estado.bruta = r.bruta; // vai junto ao gerar a receita, para o diagnóstico por etapa
   } catch (e) {
@@ -156,6 +157,7 @@ $('btn-analisar').addEventListener('click', async () => {
 
 $('btn-exemplo').addEventListener('click', async () => {
   try {
+    estado.nome = null;
     abrirAjuste(await api('/api/exemplo'));
   } catch (e) {
     $('msg-foto').className = 'msg erro';
@@ -419,11 +421,78 @@ $('btn-gerar').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------------------
+// Semelhança com as fotos (piloto "medir a foto"): só para bonecos com fotos segmentadas.
+// ---------------------------------------------------------------------------
+
+let pedidoSemelhanca = 0;
+async function atualizarSemelhanca(alvo) {
+  const caixa = $(alvo);
+  const bloco = alvo === 'semelhanca-resultado' ? $('bloco-semelhanca') : caixa;
+  if (!estado.nome || !estado.analise) { bloco.hidden = true; return; }
+  const meu = ++pedidoSemelhanca;
+  let r;
+  try {
+    r = await api('/api/semelhanca', { nome: estado.nome, analise: analiseParaEnvio() });
+  } catch {
+    if (meu === pedidoSemelhanca) bloco.hidden = true;
+    return;
+  }
+  if (meu !== pedidoSemelhanca) return; // chegou uma resposta mais nova
+  bloco.hidden = false;
+  caixa.hidden = false;
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  const delta = estado.notaAnterior === null ? '' : (() => {
+    const d = Math.round((r.nota - estado.notaAnterior) * 100);
+    return d ? ` <span class="delta">(${d > 0 ? '+' : ''}${d} desde a última mudança)</span>` : '';
+  })();
+  estado.notaAnterior = r.nota;
+  const classe = (x) => (x >= 0.7 ? '' : x >= 0.45 ? 'media' : 'baixa');
+  caixa.innerHTML = `<div class="geral">Semelhança com as fotos: <b>${pct(r.nota)}</b>${delta}
+      <span class="delta">· silhueta ${pct(r.silhueta)}</span></div>` +
+    r.porPeca.map((p) => `<div class="peca"><span>${esc(p.nome)}</span><span class="barra"><span class="${classe(p.nota)}" style="width:${Math.round(p.nota * 100)}%"></span></span><span>${pct(p.nota)}</span></div>`).join('');
+}
+
+let esperaSemelhanca;
+$('etapa-ajuste').addEventListener('change', () => {
+  clearTimeout(esperaSemelhanca);
+  esperaSemelhanca = setTimeout(() => atualizarSemelhanca('semelhanca-ajuste'), 250);
+});
+
+$('btn-ajustar-fotos').addEventListener('click', async () => {
+  const b = $('btn-ajustar-fotos');
+  ocupado(b, true);
+  $('msg-semelhanca').textContent = 'O código está testando variações de cada peça contra as fotos…';
+  try {
+    const r = await api('/api/ajustar-fotos', { nome: estado.nome, analise: analiseParaEnvio() });
+    estado.analise = r.analise;
+    $('lista-passos').innerHTML = r.passos.map((x) => `<li>${esc(x)}</li>`).join('') || '<li>Nada a melhorar.</li>';
+    $('passos-ajuste').hidden = false;
+    $('msg-semelhanca').textContent = `Ajuste: ${Math.round(r.antes * 100)}% → ${Math.round(r.depois * 100)}% (${r.passos.length} mudanças). Gerando a receita ajustada…`;
+    estado.projeto = await api('/api/receita', { analise: analiseParaEnvio(), usarIA: false, bruta: estado.bruta });
+    mostrarResultado(estado.projeto, estado.urlsFotos);
+    $('msg-semelhanca').textContent = `Ajuste: ${Math.round(r.antes * 100)}% → ${Math.round(r.depois * 100)}% (${r.passos.length} mudanças). Receita e 3D atualizados.`;
+  } catch (e) {
+    $('msg-semelhanca').textContent = e.message;
+  } finally {
+    ocupado(b, false);
+  }
+});
+
+$('btn-editar-medidas').addEventListener('click', () => {
+  const nome = estado.nome, fotos = estado.urlsFotos;
+  abrirAjuste(estado.analise);
+  estado.nome = nome;
+  estado.urlsFotos = fotos;
+  atualizarSemelhanca('semelhanca-ajuste');
+});
+
+// ---------------------------------------------------------------------------
 // 3. Resultado
 // ---------------------------------------------------------------------------
 
 function mostrarResultado(p, fotos = []) {
   $('etapa-resultado').hidden = false;
+  atualizarSemelhanca('semelhanca-resultado');
   estado.urlsFotos = fotos;
   estado.revisao = null;
   $('lista-revisao').innerHTML = '';
@@ -579,7 +648,18 @@ function desenharCena(previa) {
     const maxR = Math.max(...peca.perfil.map(([r]) => r));
     // Uma malha por faixa de cor (projetos antigos não têm segmentos: a peça inteira numa cor).
     const segmentos = peca.segmentos?.length ? peca.segmentos : [{ cor: peca.cor, de: 0, ate: peca.perfil.length - 1 }];
-    const partes = segmentos.map((sg) => {
+    // Peça achatada com contorno medido: placa com a forma real (uma cor só), no lugar do torneado.
+    const placa = peca.recorte?.length >= 3 ? (() => {
+      const forma = new THREE.Shape(peca.recorte.map(([x, y]) => new THREE.Vector2(x, y)));
+      const e = peca.espessura ?? 0.3;
+      const geo = new THREE.ExtrudeGeometry(forma, { depth: e, bevelEnabled: true, bevelThickness: e * 0.3, bevelSize: e * 0.3, bevelSegments: 2 });
+      geo.translate(0, 0, -e / 2);
+      const tex = textura.clone();
+      tex.needsUpdate = true;
+      tex.repeat.set(4, 4);
+      return [{ geo, mat: new THREE.MeshStandardMaterial({ color: segmentos[0].cor, map: tex, roughness: 0.95, side: THREE.DoubleSide }) }];
+    })() : undefined;
+    const partes = placa ?? segmentos.map((sg) => {
       const pontos = peca.perfil.slice(sg.de, sg.ate + 1).map(([r, y]) => new THREE.Vector2(Math.max(r, 0.001), y));
       const tex = textura.clone();
       tex.needsUpdate = true;
@@ -589,7 +669,7 @@ function desenharCena(previa) {
     for (const inst of peca.instancias) {
       for (const { geo, mat } of partes) {
         const malha = new THREE.Mesh(geo, mat);
-        malha.scale.set(peca.escalaXZ[0], 1, peca.escalaXZ[1]);
+        if (!placa) malha.scale.set(peca.escalaXZ[0], 1, peca.escalaXZ[1]);
         malha.quaternion.setFromUnitVectors(cima, new THREE.Vector3(...inst.eixo).normalize());
         if (peca.giroGraus) malha.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(cima, (peca.giroGraus * Math.PI) / 180));
         malha.position.set(...inst.origem);
@@ -846,6 +926,8 @@ $('lista-salvos').addEventListener('click', async (e) => {
   if (!ver && !ajustar) return;
   ocupado(e.target, true);
   try {
+    estado.nome = ver || ajustar;
+    estado.notaAnterior = null;
     if (ver) {
       const s = await api(`/api/salvos/${encodeURIComponent(ver)}`);
       estado.projeto = s.projeto;
@@ -855,6 +937,7 @@ $('lista-salvos').addEventListener('click', async (e) => {
     } else {
       abrirAjuste(await api(`/api/salvos/${encodeURIComponent(ajustar)}/analise`));
       estado.urlsFotos = estado.salvos?.find((b) => b.nome === ajustar)?.fotos ?? [];
+      atualizarSemelhanca('semelhanca-ajuste');
     }
   } catch (erro) {
     alert(erro.message);
@@ -870,6 +953,7 @@ iniciar().then(async () => {
   if (ver) {
     try {
       const s = await api(`/api/salvos/${encodeURIComponent(ver)}`);
+      estado.nome = ver;
       estado.projeto = s.projeto;
       estado.analise = s.analise;
       estado.bruta = s.bruta;
