@@ -203,7 +203,8 @@ export function criarModeloGeminiComReserva(opcoes: OpcoesReserva = {}): ModeloI
     return clientes.get(m)!;
   };
   let fixo: string | undefined;
-  const disponivel = (): string | undefined => (fixo && cota.restantes(fixo) > 0 ? fixo : modelos.find((m) => cota.restantes(m) > 0));
+  const disponivel = (pular: ReadonlySet<string> = new Set()): string | undefined =>
+    (fixo && !pular.has(fixo) && cota.restantes(fixo) > 0 ? fixo : modelos.find((m) => !pular.has(m) && cota.restantes(m) > 0));
 
   return {
     get nome() {
@@ -216,8 +217,10 @@ export function criarModeloGeminiComReserva(opcoes: OpcoesReserva = {}): ModeloI
       return fixo;
     },
     async gerarJSON(p: PedidoJSON): Promise<RespostaJSON> {
+      // Modelos sobrecarregados neste pedido (503 mesmo depois das novas tentativas): passa para o próximo da reserva.
+      const pulados = new Set<string>();
       for (;;) {
-        const m = disponivel();
+        const m = disponivel(pulados);
         if (!m) {
           throw new ErroLimiteDiario(
             modelos.join(', '),
@@ -231,6 +234,14 @@ export function criarModeloGeminiComReserva(opcoes: OpcoesReserva = {}): ModeloI
         } catch (e) {
           if (!(e instanceof ErroLimiteDiario)) {
             if (e instanceof ErroIA) cota.registrarUso(m); // a chamada aconteceu (e contou na cota)
+            if (e instanceof Error && /\b503\b|UNAVAILABLE|high demand/i.test(e.message)) {
+              pulados.add(m);
+              const proximo = disponivel(pulados);
+              if (proximo) {
+                aviso(`  Gemini: ${m} sobrecarregado agora (503); tentando o ${proximo}.`);
+                continue;
+              }
+            }
             throw e;
           }
           cota.marcarEsgotado(m);

@@ -191,3 +191,26 @@ test('cota: trocar a chave zera a contagem (a cota é do projeto da chave); a ch
   const c = abrirCota({ arquivo, limite: 20, hoje: () => '2026-12-08', chave: 'chave-nova' });
   assert.equal(c.restantes('m'), 20);
 });
+
+test('reserva: modelo sobrecarregado (503) passa para o próximo, sem gastar a cota dele', async () => {
+  const { criarModeloGeminiComReserva } = await import('../src/ia/gemini.ts');
+  const { abrirCota } = await import('../src/ia/cota.ts');
+  const chamados: string[] = [];
+  const cliente = {
+    models: {
+      generateContent: async (params: { model: string }) => {
+        chamados.push(params.model);
+        if (params.model === 'm1') throw new ApiError({ message: '{"error":{"code":503,"message":"high demand","status":"UNAVAILABLE"}}', status: 503 });
+        return { text: '{"ok":1}', candidates: [{ finishReason: 'STOP' }] };
+      },
+    },
+  } as unknown as ClienteGemini;
+  const avisos: string[] = [];
+  const cota = abrirCota({ arquivo: null, limite: 5 });
+  const ia = criarModeloGeminiComReserva({ cliente, modelos: ['m1', 'm2'], cota, esperaBaseMs: 1, aviso: (m) => avisos.push(m) });
+  const r = await ia.gerarJSON(pedido);
+  assert.equal(chamados.at(-1), 'm2');
+  assert.deepEqual(r.uso.porModelo, { m2: 1 });
+  assert.ok(avisos.some((a) => /m1 sobrecarregado agora \(503\); tentando o m2/.test(a)));
+  assert.equal(cota.restantes('m1'), 5);
+});
