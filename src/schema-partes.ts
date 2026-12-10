@@ -23,6 +23,7 @@ const POSICAO = {
       description: 'Visto de cima: 0 = frente, 90 = à direita de quem olha, 180 = costas, 270 = à esquerda de quem olha.',
     },
     direcao: { enum: DIRECOES, description: 'Para onde a ponta solta aponta; "superficie" = perpendicular à superfície.' },
+    giroGraus: { type: 'number', minimum: 0, maximum: 360, description: 'Giro da peça em volta do próprio eixo (peça achatada).' },
   },
 } as const;
 
@@ -168,7 +169,7 @@ function errosPosicao(pos: unknown, r: string): string[] {
     return [`${r}: posicao deve ter "presaEm" (id ou null) e "local" (texto).`];
   }
   const erros: string[] = [];
-  for (const k of Object.keys(pos)) if (!['presaEm', 'local', 'alturaRel', 'anguloGraus', 'direcao'].includes(k)) erros.push(`${r}: posicao tem campo desconhecido "${k}".`);
+  for (const k of Object.keys(pos)) if (!['presaEm', 'local', 'alturaRel', 'anguloGraus', 'direcao', 'giroGraus'].includes(k)) erros.push(`${r}: posicao tem campo desconhecido "${k}".`);
   if (pos.direcao !== undefined && !(DIRECOES as readonly unknown[]).includes(pos.direcao)) erros.push(`${r}: posicao.direcao deve ser um de ${DIRECOES.join(', ')}.`);
   if (pos.alturaRel !== undefined && !ehFracao(pos.alturaRel)) erros.push(`${r}: posicao.alturaRel deve estar entre 0 (base) e 1 (topo).`);
   if (pos.anguloGraus !== undefined && !(typeof pos.anguloGraus === 'number' && pos.anguloGraus >= 0 && pos.anguloGraus <= 360)) {

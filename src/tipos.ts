@@ -50,6 +50,11 @@ export interface Posicao {
    * perpendicular à superfície onde encosta. "fora" = para o lado, na horizontal; "baixo" = pende.
    */
   direcao?: Direcao;
+  /**
+   * Giro da peça em volta do próprio eixo, em graus. Importa na peça achatada: com 0 a face larga fica na direção
+   * "direita de quem olha" do eixo; com 90 vira um quarto de volta (o leque do rabo visto de lado).
+   */
+  giroGraus?: number;
 }
 
 export type Direcao = 'superficie' | 'baixo' | 'cima' | 'fora' | 'frente' | 'tras';

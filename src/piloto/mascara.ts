@@ -111,7 +111,7 @@ export interface Fatias {
   /** Posição ao longo do eixo (0–1000) do começo e do fim da peça. */
   inicio: number;
   fim: number;
-  /** Largura (unidades 0–1000) em `n` posições igualmente espaçadas do começo ao fim. */
+  /** Largura (unidades 0–1000) no meio de cada um dos `n` trechos iguais do começo ao fim (não nas pontas). */
   larguras: number[];
 }
 
@@ -123,10 +123,11 @@ export function fatiar(pontos: readonly Ponto[], eixo: Eixo, n: number, passo: n
   const t = pontos.map(([x, y]) => (x - eixo.centro[0]) * eixo.dir[0] + (y - eixo.centro[1]) * eixo.dir[1]);
   const s = pontos.map(([x, y]) => (x - eixo.centro[0]) * eixo.perp[0] + (y - eixo.centro[1]) * eixo.perp[1]);
   const inicio = Math.min(...t), fim = Math.max(...t);
-  const faixa = Math.max(passo, (fim - inicio) / (n * 2));
+  // Faixa fina (uma linha da grade e meia): a largura é a daquela altura, não a maior das vizinhas.
+  const faixa = passo * 0.75;
   const larguras: number[] = [];
   for (let k = 0; k < n; k++) {
-    const alvo = inicio + ((fim - inicio) * k) / (n - 1);
+    const alvo = inicio + ((fim - inicio) * (k + 0.5)) / n;
     let lo = Infinity, hi = -Infinity;
     for (let i = 0; i < t.length; i++) {
       if (Math.abs(t[i]! - alvo) <= faixa) {
@@ -134,7 +135,7 @@ export function fatiar(pontos: readonly Ponto[], eixo: Eixo, n: number, passo: n
         hi = Math.max(hi, s[i]!);
       }
     }
-    larguras.push(hi >= lo ? hi - lo + passo : 0);
+    larguras.push(hi >= lo ? hi - lo + passo : (larguras.at(-1) ?? 0));
   }
   return { inicio, fim, larguras };
 }

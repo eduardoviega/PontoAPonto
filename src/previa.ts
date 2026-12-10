@@ -36,6 +36,8 @@ export interface PecaPrevia {
   segmentos: SegmentoCor[];
   /** Escala aplicada nos eixos locais x e z (o oval é achatado num sentido; a peça achatada, no outro). */
   escalaXZ: [number, number];
+  /** Giro em volta do próprio eixo, aplicado antes de alinhar o eixo (peça achatada virada para outro lado). */
+  giroGraus?: number;
   instancias: InstanciaPrevia[];
 }
 
@@ -114,7 +116,9 @@ function encher(pts: [number, number][], passadasFixas?: number): [number, numbe
   for (let i = 1; i < pts.length; i++) {
     const passo = Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
     const dr = r[i]! - r[i - 1]!;
-    saida.push([r[i]!, saida[i - 1]![1] + Math.sqrt(Math.max(passo * passo - dr * dr, (0.3 * passo) ** 2))]);
+    // Mesmo mínimo de subida que perfilDaReceita (15%): com 30%, a base reta (carreiras crescendo para o lado)
+    // virava um cone e o corpo ficava pontudo embaixo.
+    saida.push([r[i]!, saida[i - 1]![1] + Math.sqrt(Math.max(passo * passo - dr * dr, (0.15 * passo) ** 2))]);
   }
   return saida;
 }
@@ -333,7 +337,8 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
     // Peça achatada: as duas camadas encostam e a largura vira meia volta (π·r = 2r · π/2), fina no eixo local z.
     if (r.achatada || p.achatada) escalaXZ = [Math.PI / 2, 0.25];
     pecas.set(p.id, {
-      parteId: p.id, nome: p.nome, cor: corParaHex(p.cor), perfil, segmentos: segmentosDaReceita(r, perfil.length), escalaXZ, instancias: [],
+      parteId: p.id, nome: p.nome, cor: corParaHex(p.cor), perfil, segmentos: segmentosDaReceita(r, perfil.length), escalaXZ,
+      ...(p.posicao.giroGraus ? { giroGraus: p.posicao.giroGraus } : {}), instancias: [],
     });
   }
 

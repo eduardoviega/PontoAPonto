@@ -64,12 +64,20 @@ A abordagem "só prompt" entra apenas como comparação na apresentação.
   Evite gastar cota em testes manuais: os testes automáticos usam IA falsa.
 
 ## Piloto "medir a foto" (branch `piloto-silhueta`, 10/12/2026)
-Worktree separada (`../amigurumi-silhueta`), só com Pou, Red e Patrick. Fluxo novo: a IA só **contorna** cada parte em
-cada foto (`src/piloto/segmentacao.ts`, coordenadas 0–1000, sem medidas); o código mede (`src/piloto/medir.ts`: escala
-pela altura total, perfil do corpo pela frente + profundidade do lado, peças que se projetam medidas na foto de lado);
-**nota de silhueta** = interseção/união entre o contorno do boneco na foto e a silhueta do 3D na mesma vista
-(`src/piloto/silhueta.ts`, sem navegador). Primeira rodada: Red 73% → 78%, Pou 73% → 86%, Patrick 72% → 75%
-(Patrick segmentado pelo `flash-lite`, contornos grosseiros). `npm run segmentar <boneco>` (1 chamada), `npm run piloto <bonecos>`.
+Worktree separada (`../amigurumi-silhueta`), só com Pou, Red e Patrick. Fluxo novo, em 4 etapas:
+1. A IA só **contorna** cada parte em cada foto (`src/piloto/segmentacao.ts`, coordenadas 0–1000, sem medidas).
+2. O código mede (`src/piloto/medir.ts`): escala pela altura total; perfil do corpo pela frente + profundidade do lado
+   (larguras no meio de cada trecho, faixa fina; base plana, topo fechado); peças que se projetam medidas na foto de
+   lado; peça fechada que segue um círculo vira esfera.
+3. O código confere e ajusta (`src/piloto/ajuste.ts`): mapas de peças da foto e do 3D (com profundidade) no mesmo
+   quadro; nota = ½ silhueta + ½ média por peça; busca por coordenadas em largura (com vizinhos), comprimento, altura,
+   ângulo, direção e giro (peça achatada: `posicao.giroGraus`), com penalidade de degraus no perfil. O 3D avaliado
+   sai da receita, então a receita final é a ajustada.
+4. `npm run piloto <bonecos>` grava `resultados/piloto/piloto.md` e os projetos `<boneco>-medido` (aparecem na interface).
+Resultados (silhueta atual → medido → ajustado): Red 71 → 80 → 81%, Pou 73 → 80 → 85%, Patrick 72 → 76 → 85%.
+Por peça: Red 53 → 68%, Pou 69 → 82%, Patrick 59 → 65%. Patrick ainda com a segmentação grosseira do `flash-lite`
+(o Gemini deu 503 ao refazer; `npm run segmentar patrick-20cm -- --refazer`). Prévia: enchimento sobe no mínimo 15%
+por carreira (com 30% a base reta virava cone).
 
 ## Cronograma restante
 | Dia | Tarefa | Situação |

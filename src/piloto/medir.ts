@@ -10,7 +10,7 @@ import type { AnalisePartes, Direcao, Parte } from '../tipos.ts';
 import { type Mascara, type Ponto, caixaDe, eixoPrincipal, fatiar, mascaraVazia, pontosDa, preencherPoligono } from './mascara.ts';
 import type { ContornoParte, FotoSegmentada, Segmentacao } from './segmentacao.ts';
 
-const N = 7; // medidas por silhueta
+const N = 8; // medidas por silhueta (peça fechada: 8 + as 2 pontas = 10, o máximo do perfil)
 const PASSO = 4;
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 
@@ -142,7 +142,9 @@ export function medirAnalise(seg: Segmentacao, base: AnalisePartes): Medicao {
       const prof = pl ? pl.larguras[i]! * kl : larg;
       return Math.sqrt((larg * larg + prof * prof) / 2);
     });
-    const perfil = pontas(diam, true, true);
+    // Base plana (o boneco se apoia nela); topo fechado: a última faixa medida ainda tem largura, mas a peça termina
+    // arredondada ali (sem isto o topo sai reto, como um balde).
+    const perfil = [...diam.map(r1), 0];
     partes.push({
       ...(raiz as Parte), tipo: 'primitiva', forma: 'perfil', aberto: false,
       dimensoesCm: { altura: r1(pf.altura * kf), perfil },
@@ -220,7 +222,26 @@ export function medirAnalise(seg: Segmentacao, base: AnalisePartes): Medicao {
     // Aberta quando costurada pela borda: achatada, ou base larga no encaixe (bico, braço). Senão, fechada e cheia.
     const aberta = achatada || g.doEncaixe[0]! >= wG * 0.75; // bola encostada (olho do Pou) estreita no encaixe: fechada
     // Peça aberta começa pela ponta solta (anel) e termina na abertura; fechada começa no encaixe.
-    const perfil = aberta ? pontas([...diam].reverse(), true, false) : [0, ...diam.slice(1, -1).map(r1), 0]; // fechada e solta: ponta nas duas extremidades
+    // Fechada e solta: ponta nas duas extremidades (as larguras medidas são do meio de cada trecho).
+    const perfil = aberta ? pontas([...diam].reverse(), true, false) : [0, ...diam.map(r1), 0];
+    // Fechada, quase tão comprida quanto larga e sem cintura: é uma bola (olho do Pou). A esfera do gerador sai redonda;
+    // o perfil, com o contorno de poucos pontos da IA, saía torto.
+    const maxD = Math.max(...diam);
+    // Diferença média entre as larguras medidas e as de um círculo do mesmo diâmetro, nos mesmos pontos.
+    const desvioCirculo = diam.reduce((s, w, k) => {
+      const t = (k + 0.5) / diam.length;
+      return s + Math.abs(w - maxD * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2)));
+    }, 0) / diam.length / maxD;
+    if (!aberta && !achatada && g.comprimento / maxD > 0.8 && g.comprimento / maxD < 1.25 && desvioCirculo < 0.1) {
+      const d = r1((g.comprimento + maxD) / 2);
+      partes.push({
+        ...comum, tipo: 'primitiva', forma: 'esfera', aberto: false,
+        dimensoesCm: { diametro: d },
+        posicao: { presaEm: destinoId, local: base0.posicao.local, ...pos },
+      } as Parte);
+      notas.push(`${id}: bola de ${d} cm (comprimento ${r1(g.comprimento)} × largura ${r1(maxD)} cm, foto ${g.f.indice}, ${g.f.vista}): altura ${Math.round(pos.alturaRel * 100)}%, ${pos.anguloGraus}°.`);
+      continue;
+    }
     partes.push({
       ...comum, tipo: 'primitiva', forma: 'perfil', aberto: aberta, ...(achatada ? { achatada: true } : {}),
       dimensoesCm: { altura: r1(Math.max(g.comprimento, 0.6)), perfil },

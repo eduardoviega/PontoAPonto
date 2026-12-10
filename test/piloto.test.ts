@@ -67,3 +67,28 @@ test('medição: corpo vira perfil na escala da altura e o bico, visto de lado, 
   assert.ok(bico.posicao.anguloGraus !== undefined && (bico.posicao.anguloGraus < 20 || bico.posicao.anguloGraus > 340));
   assert.ok(Math.abs((bico.dimensoesCm.altura ?? 0) - 1.8) < 0.5, `comprimento ${bico.dimensoesCm.altura}`);
 });
+
+test('degraus: curva suave quase não pesa, degrau pesa', async () => {
+  const { degraus } = await import('../src/piloto/ajuste.ts');
+  assert.ok(degraus([4, 5, 5.5, 5.5, 5, 4, 0]) < 0.5);
+  assert.ok(degraus([4, 8, 4, 8, 4, 0]) > 2);
+});
+
+test('ajuste: peça deslocada na foto puxa a peça do 3D para lá e não piora a nota', async () => {
+  const { ajustar } = await import('../src/piloto/ajuste.ts');
+  const corpo = circulo(500, 550, 300);
+  const olhoFoto = circulo(500, 220, 70, 12);
+  const seg = converterSegmentacao({
+    partes: [{ id: 'corpo', nome: 'Corpo', quantidade: 1, construcao: 'volta', presaEm: '' }, { id: 'bola', nome: 'Bola', quantidade: 1, construcao: 'volta', presaEm: 'corpo' }],
+    fotos: [{ indice: 1, vista: 'frente', boneco: [...corpo, ...olhoFoto].flat(), partes: [{ id: 'corpo', copia: 0, inteira: true, pontos: corpo.flat() }, { id: 'bola', copia: 0, inteira: true, pontos: olhoFoto.flat() }] }],
+  });
+  const analise: AnalisePartes = {
+    alturaTotalCm: 10, partes: [
+      { id: 'corpo', nome: 'Corpo', tipo: 'primitiva', forma: 'perfil', aberto: false, cor: 'rosa', quantidade: 1, dimensoesCm: { altura: 8, perfil: [5, 7, 8, 7, 5, 0] }, posicao: { presaEm: null, local: '' }, confianca: 1 },
+      { id: 'bola', nome: 'Bola', tipo: 'primitiva', forma: 'esfera', cor: 'branco', quantidade: 1, dimensoesCm: { diametro: 2 }, posicao: { presaEm: 'corpo', local: '', alturaRel: 0.6, anguloGraus: 0 }, confianca: 1 },
+    ],
+  } as AnalisePartes;
+  const r = ajustar(analise, seg, { passadas: 2 });
+  assert.ok(r.depois.nota >= r.antes.nota);
+  assert.ok((r.analise.partes[1]!.posicao.alturaRel ?? 0) > 0.6, 'a bola sobe em direção ao topo, como na foto');
+});

@@ -32,11 +32,14 @@ export function triangulosDaPrevia(previa: Previa, lados = 24): [Vec3, Vec3, Vec
   const tris: [Vec3, Vec3, Vec3][] = [];
   for (const peca of previa.pecas) {
     const [sx, sz] = peca.escalaXZ;
+    const g = ((peca.giroGraus ?? 0) * Math.PI) / 180, cg = Math.cos(g), sg = Math.sin(g);
     for (const inst of peca.instancias) {
       const girar = girarDoCima(inst.eixo);
       const mundo = (r: number, y: number, k: number): Vec3 => {
         const a = (2 * Math.PI * k) / lados;
-        const [x, yy, z] = girar([r * Math.sin(a) * sx, y, r * Math.cos(a) * sz]);
+        const lx = r * Math.sin(a) * sx, lz = r * Math.cos(a) * sz;
+        // Giro em volta de y (igual ao Quaternion.setFromAxisAngle do three.js), depois o alinhamento do eixo.
+        const [x, yy, z] = girar([lx * cg + lz * sg, y, -lx * sg + lz * cg]);
         return [x + inst.origem[0], yy + inst.origem[1], z + inst.origem[2]];
       };
       for (let i = 0; i + 1 < peca.perfil.length; i++) {
