@@ -218,9 +218,9 @@ export function medirAnalise(seg: Segmentacao, base: AnalisePartes): Medicao {
     const fator = achatada ? Math.max(1, r) : Math.sqrt((1 + r * r) / 2);
     const diam = g.doEncaixe.map((w) => w * g.k * fator);
     // Aberta quando costurada pela borda: achatada, ou base larga no encaixe (bico, braço). Senão, fechada e cheia.
-    const aberta = achatada || g.doEncaixe[0]! > wG * 0.5;
+    const aberta = achatada || g.doEncaixe[0]! >= wG * 0.75; // bola encostada (olho do Pou) estreita no encaixe: fechada
     // Peça aberta começa pela ponta solta (anel) e termina na abertura; fechada começa no encaixe.
-    const perfil = aberta ? pontas([...diam].reverse(), true, false) : pontas(diam, true, true);
+    const perfil = aberta ? pontas([...diam].reverse(), true, false) : [0, ...diam.slice(1, -1).map(r1), 0]; // fechada e solta: ponta nas duas extremidades
     partes.push({
       ...comum, tipo: 'primitiva', forma: 'perfil', aberto: aberta, ...(achatada ? { achatada: true } : {}),
       dimensoesCm: { altura: r1(Math.max(g.comprimento, 0.6)), perfil },

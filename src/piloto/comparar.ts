@@ -46,6 +46,8 @@ for (const boneco of bonecos) {
   const base: AnalisePartes = JSON.parse(readFileSync(join('resultados/visao', `${boneco}.partes.json`), 'utf8'));
   const { analise, notas: origem } = medirAnalise(seg, base);
   writeFileSync(join(PASTA_PILOTO, `${boneco}.medida.json`), JSON.stringify(analise, null, 1));
+  // Também em resultados/visao, para a interface listar "<boneco>-medido" ao lado do original.
+  writeFileSync(join('resultados/visao', `${boneco}-medido.partes.json`), JSON.stringify(analise, null, 1));
   const projeto = await gerarProjeto(analise, { titulo: `${boneco} (medido)` });
   salvarProjeto(`${boneco}-medido`, analise, projeto);
 

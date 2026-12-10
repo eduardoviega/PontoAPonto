@@ -421,12 +421,43 @@ function posicionar(p: Parte, destino?: PecaPrevia, mDestino?: Medida, peca?: Pe
       const extensaoPeca = alinhCima * (m.altura / 2) + (1 - alinhCima) * m.raio;
       const centroPeca = somar(superficie, escalar(d, extensaoPeca * 0.75));
       peca.instancias.push({ origem: arred(somar(centroPeca, [0, -m.altura / 2, 0])), eixo: cima });
+    } else if (ehAplique(p)) {
+      // Aplique (barriga, mancha): casca curva que acompanha o destino (calota de esfera com o raio dele), em vez de
+      // um disco plano que, largo como a barriga do Red, sai para fora do corpo.
+      if (k === 0) {
+        // Raio do destino na altura do aplique: distância do ponto da superfície ao eixo do destino.
+        const rel = somar(superficie, escalar(base.origem, -1));
+        const radial = somar(rel, escalar(base.eixo, -ponto(rel, base.eixo)));
+        peca.perfil = calota(peca.perfil, Math.max(norma(radial), mDestino.raio * 0.5));
+        peca.segmentos = [{ cor: peca.cor, de: 0, ate: peca.perfil.length - 1 }];
+      }
+      peca.instancias.push({ origem: arred(somar(superficie, escalar(enc.d, 0.08))), eixo: arred(escalar(enc.d, -1)) });
     } else {
       // Peça aberta (braço, bico, orelha): cresce de fora para dentro, com a abertura encostada no destino.
       const origem = somar(superficie, escalar(d, m.altura * 0.9));
       peca.instancias.push({ origem: arred(origem), eixo: arred(escalar(d, -1)) });
     }
   }
+}
+
+/** Peça aberta e rasa (altura ≤ 1/4 da maior medida): costurada por cima do destino, como barriga ou mancha. */
+export function ehAplique(p: Parte): boolean {
+  if (p.tipo !== 'primitiva' || !p.aberto || p.achatada) return false;
+  const d = p.dimensoesCm;
+  const maior = Math.max(d.diametro ?? 0, d.comprimento ?? 0, d.largura ?? 0);
+  return (p.forma === 'oval' || p.forma === 'esfera') && (d.altura ?? 0) > 0 && (d.altura ?? 0) <= maior / 4;
+}
+
+/** Calota fina com o mesmo raio de borda do aplique, curvada para o destino (raio R); y cresce para dentro. */
+function calota(perfil: [number, number][], R: number): [number, number][] {
+  const rMax = Math.min(Math.max(...perfil.map(([r]) => r)), R * 0.97);
+  const n = 10;
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= n; i++) {
+    const r = (rMax * i) / n;
+    pts.push([Number(r.toFixed(3)), Number((R - Math.sqrt(R * R - r * r)).toFixed(3))]);
+  }
+  return pts;
 }
 
 /** A metade de cima do perfil é mais larga que a de baixo (média dos raios ponderada pela altura)? */

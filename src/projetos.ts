@@ -61,7 +61,9 @@ export function lerAnalise(arquivo: string): AnalisePartes {
 /** Fotos do boneco em fotos/ (mesmo agrupamento do lote), como caminhos relativos. */
 export function fotosDoBoneco(nome: string): string[] {
   if (!existsSync(PASTA_FOTOS)) return [];
-  const b = listarBonecos(PASTA_FOTOS).bonecos.find((x) => x.nome === nome);
+  // Versão medida pelo piloto ("<boneco>-medido") usa as fotos do boneco original.
+  const original = nome.replace(/-medido$/, '');
+  const b = listarBonecos(PASTA_FOTOS).bonecos.find((x) => x.nome === original);
   return b ? b.arquivos.map((f) => relative(PASTA_FOTOS, f).replace(/\\/g, '/')) : [];
 }
 
