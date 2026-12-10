@@ -172,22 +172,27 @@ function mudancas(p: Parte, raiz: boolean, passo: number): { nome: string; f: Mu
   const lista: { nome: string; f: Mudanca }[] = [];
   const perfil = p.dimensoesCm.perfil;
   if (perfil) {
-    perfil.forEach((v, i) => {
-      if (v === 0) return;
+    // Forma por poucos números (como nos trabalhos de superfícies de revolução): em vez de mexer em cada faixa,
+    // alarga ou estreita uma região larga e suave (base, baixo, meio, cima, topo). Uma mudança que crie cintura
+    // ou calombo que a medida não tinha é recusada.
+    const limite = ondulacao(perfil) + 0.03;
+    for (const [nome, centro] of REGIOES) {
       for (const s of [1 + passo, 1 - passo]) {
-        // Muda um ponto do perfil e, pela metade, os vizinhos: a forma continua suave.
-        lista.push({ nome: `largura ${i + 1} ×${s.toFixed(2)}`, f: (q) => {
-          const novo = [...q.dimensoesCm.perfil!];
-          const mudar = (j: number, fator: number): void => {
-            if (j >= 0 && j < novo.length && novo[j]! > 0) novo[j] = Math.max(0.4, r1(novo[j]! * fator));
-          };
-          mudar(i, s);
-          mudar(i - 1, 1 + (s - 1) / 2);
-          mudar(i + 1, 1 + (s - 1) / 2);
+        lista.push({ nome: `largura ${nome} ×${s.toFixed(2)}`, f: (q) => {
+          const atual = q.dimensoesCm.perfil!;
+          const n = atual.length;
+          const novo = atual.map((x, i) => {
+            if (x === 0) return 0;
+            const t = n > 1 ? i / (n - 1) : 0;
+            const d = Math.abs(t - centro) / LARGURA_REGIAO;
+            const w = d >= 1 ? 0 : Math.cos((d * Math.PI) / 2) ** 2;
+            return Math.max(0.4, r1(x * (1 + (s - 1) * w)));
+          });
+          if (novo.every((x, i) => x === atual[i]) || ondulacao(novo) > limite) return undefined;
           return comDim(q, { perfil: novo });
         } });
       }
-    });
+    }
     for (const s of [1 + passo, 1 - passo]) {
       lista.push({ nome: `largura toda ×${s.toFixed(2)}`, f: (q) => comDim(q, { perfil: q.dimensoesCm.perfil!.map((x) => (x ? Math.max(0.4, r1(x * s)) : 0)) }) });
     }
@@ -208,6 +213,26 @@ function mudancas(p: Parte, raiz: boolean, passo: number): { nome: string; f: Mu
   }
   for (const dir of DIRECOES) if (dir !== p.posicao.direcao) lista.push({ nome: `aponta ${dir}`, f: (q) => comPos(q, { direcao: dir as Direcao }) });
   return lista;
+}
+
+/** Regiões do perfil que o ajuste alarga ou estreita (posição de 0 = base a 1 = topo). */
+const REGIOES: readonly [string, number][] = [['da base', 0], ['de baixo', 0.25], ['do meio', 0.5], ['de cima', 0.75], ['do topo', 1]];
+/** Meia largura de cada região: cobre uns 40% da peça de cada lado, então as vizinhas se sobrepõem. */
+const LARGURA_REGIAO = 0.4;
+
+/**
+ * Ondulação do perfil (0 = só sobe e depois desce): a maior "cintura", relativa à maior largura. Cintura é um
+ * ponto mais estreito que o máximo dos dois lados.
+ */
+export function ondulacao(perfil: readonly number[]): number {
+  const max = Math.max(...perfil, 1e-6);
+  let pior = 0;
+  for (let i = 1; i + 1 < perfil.length; i++) {
+    const esq = Math.max(...perfil.slice(0, i));
+    const dir = Math.max(...perfil.slice(i + 1));
+    pior = Math.max(pior, (Math.min(esq, dir) - perfil[i]!) / max);
+  }
+  return pior;
 }
 
 /** Degraus do perfil: soma das segundas diferenças, relativa à maior largura (0 = curva suave). */

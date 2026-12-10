@@ -130,3 +130,10 @@ test('peça achatada com 2 pontas ganha a instrução de fazer as pontas e junt�
   assert.match(textos, /faça 2 pontas separadas/);
   assert.match(textos, /Junte as 2 pontas/);
 });
+
+test('ondulação: perfil de ovo é 0; perfil com cintura é recusado pelo ajuste', async () => {
+  const { ondulacao } = await import('../src/piloto/ajuste.ts');
+  assert.equal(ondulacao([3.6, 4.9, 5.3, 5.3, 5.2, 4.7, 4, 2.5, 0]), 0);
+  const cintura = ondulacao([5.1, 6, 5.7, 5.7, 5.9, 5.5, 4.9, 3.5, 0]);
+  assert.ok(cintura > 0.03, `cintura ${cintura}`);
+});
