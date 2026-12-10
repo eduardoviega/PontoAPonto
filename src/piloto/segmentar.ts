@@ -50,6 +50,7 @@ export async function desenharContornos(boneco: string, seg: Segmentacao): Promi
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${lado}" height="${lado}">
       ${f ? pol(f.boneco, '#ffffff', 'stroke-dasharray="6 4" fill-opacity="0"') : ''}
       ${(f?.partes ?? []).map((p) => pol(p.pontos, CORES[ids.indexOf(p.id) % CORES.length]!)).join('')}
+      ${(f?.detalhes ?? []).map((d) => pol(d.pontos, '#00ffff', 'fill-opacity="0.15" stroke-dasharray="3 2"')).join('')}
       <rect x="0" y="0" width="${lado}" height="22" fill="#000" fill-opacity="0.6"/>
       <text x="6" y="16" font-family="sans-serif" font-size="14" fill="#fff">${i + 1}: ${f?.vista ?? '?'}</text></svg>`;
     return sharp(arq).rotate().resize(lado, lado, { fit: 'fill' }).composite([{ input: Buffer.from(svg) }]).jpeg().toBuffer();

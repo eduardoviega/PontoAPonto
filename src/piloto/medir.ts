@@ -293,7 +293,9 @@ export function medirAnalise(seg: Segmentacao, base: AnalisePartes): Medicao {
 
     // Comprimento e direção: na foto de lado quando a peça se projeta para fora do corpo nela (bico, rabo, topete:
     // de frente ou de costas eles apontam para a câmera e a perspectiva engana); senão, na vista mais comprida.
-    const g = sd && sd.foraDoDestino >= 0.35 ? sd : [...vistas].sort((a, b) => b.comprimento - a.comprimento)[0]!;
+    // A vista em que a peça mais fica para fora do destino é a que a mostra de perfil (bico e rabo de lado, braço
+    // aberto de frente); empate (diferença < 10%), a mais comprida.
+    const g = [...vistas].sort((a, b) => (Math.abs(b.foraDoDestino - a.foraDoDestino) >= 0.1 ? b.foraDoDestino - a.foraDoDestino : b.comprimento - a.comprimento))[0]!;
     const outra = (ehLado(g) ? fb : sd) ?? undefined;
     const dx = g.livre[0] - g.encaixe[0], dy = g.livre[1] - g.encaixe[1];
     // Peça vista de frente que não aparece de costas (ou vice-versa) fica na frente (atrás) do boneco.
