@@ -7,3 +7,6 @@ fotos/*
 # Capturas soltas na raiz (prints para conversa, não fazem parte do projeto)
 /*.png
 /*.jpg
+
+# Ambiente Python local (rembg)
+.venv/

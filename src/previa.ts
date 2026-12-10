@@ -85,14 +85,19 @@ export function perfilDaReceita(r: Receita): [number, number][] {
   let y = 0;
   let rAnterior = comecaComCorrentes ? raio(carreiras[0]?.total ?? 0) : 0;
   if (comecaComCorrentes) pts.push([rAnterior, 0]);
-  for (const c of carreiras.slice(comecaComCorrentes ? 1 : 0)) {
+  const lista = carreiras.slice(comecaComCorrentes ? 1 : 0);
+  lista.forEach((c, i) => {
     const rc = raio(c.total);
     const dr = rc - rAnterior;
     // A carreira mede h ao longo da superfície; o que não vai para o lado sobe.
-    y += Math.sqrt(Math.max(h * h - dr * dr, (0.15 * h) ** 2));
+    let sobe = Math.sqrt(Math.max(h * h - dr * dr, (0.15 * h) ** 2));
+    // Fechamento: as últimas carreiras pequenas (≤ 12 pontos, diminuindo) são puxadas pelo fio e ficam quase planas;
+    // sem isto o topo da peça fechada saía com uma ponta.
+    if (!r.aberto && i >= lista.length - 3 && c.total <= 12 && dr < 0) sobe = Math.min(sobe, 0.3 * h);
+    y += sobe;
     pts.push([rc, y]);
     rAnterior = rc;
-  }
+  });
   if (!r.aberto) pts.push([0, y + 0.05]); // fio puxado fecha a peça
   // A peça de perfil já sai com a silhueta suave da foto: o enchimento só arredonda as quinas (1 passada).
   const final = r.aberto ? pts : encher(pts, r.forma === 'perfil' ? 1 : undefined);

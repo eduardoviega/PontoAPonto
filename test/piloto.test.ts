@@ -56,6 +56,9 @@ test('medição: corpo vira perfil na escala da altura e o bico, visto de lado, 
       { id: 'bico', nome: 'Bico', tipo: 'primitiva', forma: 'cone', cor: 'amarelo', quantidade: 1, dimensoesCm: { diametro: 2, altura: 2 }, posicao: { presaEm: 'corpo', local: 'frente' }, confianca: 0.8 },
     ],
   } as AnalisePartes;
+  // Recorte do boneco de lado (como o do rembg): corpo + bico.
+  const mascaraLado = preencherPoligono(preencherPoligono(mascaraVazia(4), corpoL), retangulo(150, 490, 240, 550));
+  seg.fotos[1]!.mascara = mascaraLado;
   const { analise } = medirAnalise(seg, base);
   const corpo = analise.partes.find((p) => p.id === 'corpo')!;
   assert.equal(corpo.tipo === 'primitiva' && corpo.forma, 'perfil');

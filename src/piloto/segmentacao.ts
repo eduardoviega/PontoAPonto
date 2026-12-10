@@ -6,7 +6,7 @@
 import type { AnalisePartes } from '../tipos.ts';
 import type { Imagem, ModeloIA, Uso } from '../ia/cliente.ts';
 import { TEMPERATURA } from '../ia/cliente.ts';
-import type { Ponto } from './mascara.ts';
+import type { Mascara, Ponto } from './mascara.ts';
 
 export const VISTAS_FOTO = ['frente', 'lado-direito', 'lado-esquerdo', 'costas', 'cima', 'outra'] as const;
 export type VistaFoto = (typeof VISTAS_FOTO)[number];
@@ -27,6 +27,8 @@ export interface FotoSegmentada {
   vista: VistaFoto;
   boneco: Ponto[];
   partes: ContornoParte[];
+  /** Máscara exata do boneco (recorte automático), quando existe. Não vem da IA. */
+  mascara?: Mascara;
 }
 
 export interface ParteSegmentada {

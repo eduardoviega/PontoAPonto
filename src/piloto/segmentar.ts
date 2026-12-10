@@ -9,6 +9,7 @@ import { modeloDoAmbiente } from '../ia/cliente.ts';
 import { prepararFoto } from '../lote-visao.ts';
 import type { AnalisePartes } from '../tipos.ts';
 import { converterSegmentacao, segmentarFotos, type Segmentacao } from './segmentacao.ts';
+import { carregarMascaras } from './particao.ts';
 
 export const PASTA_PILOTO = 'resultados/piloto';
 const CORES = ['#e6194b', '#3cb44b', '#4363d8', '#f58231', '#911eb4', '#42d4f4', '#f032e6', '#bfef45', '#9a6324', '#469990'];
@@ -16,7 +17,14 @@ const CORES = ['#e6194b', '#3cb44b', '#4363d8', '#f58231', '#911eb4', '#42d4f4',
 export const fotosDe = (boneco: string): string[] =>
   readdirSync('fotos').filter((f) => f.startsWith(`${boneco}-`) && /\.(jpe?g|png|webp)$/i.test(f)).sort().map((f) => join('fotos', f));
 
+/** Segmentação do boneco (da IA, salva) com as máscaras do recorte automático, quando houver. */
 export async function lerOuSegmentar(boneco: string, refazer = false): Promise<Segmentacao> {
+  const seg = await lerOuSegmentarSoIA(boneco, refazer);
+  await carregarMascaras(seg, boneco);
+  return seg;
+}
+
+async function lerOuSegmentarSoIA(boneco: string, refazer: boolean): Promise<Segmentacao> {
   const arquivo = join(PASTA_PILOTO, `${boneco}.segmentacao.json`);
   if (!refazer && existsSync(arquivo)) return converterSegmentacao(JSON.parse(readFileSync(arquivo, 'utf8')));
   const ia = await modeloDoAmbiente();

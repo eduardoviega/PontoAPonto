@@ -9,6 +9,7 @@
 import type { AnalisePartes, Direcao, Parte } from '../tipos.ts';
 import { type Mascara, type Ponto, caixaDe, eixoPrincipal, fatiar, mascaraVazia, pontosDa, preencherPoligono } from './mascara.ts';
 import type { ContornoParte, FotoSegmentada, Segmentacao } from './segmentacao.ts';
+import { caixaDoBoneco, regiao } from './particao.ts';
 
 const N = 8; // medidas por silhueta (peça fechada: 8 + as 2 pontas = 10, o máximo do perfil)
 const PASSO = 4;
@@ -20,8 +21,8 @@ const mascaraDe = (pts: readonly Ponto[]): Mascara => preencherPoligono(mascaraV
 function escalas(seg: Segmentacao, alturaCm: number): Map<number, number> {
   const m = new Map<number, number>();
   for (const f of seg.fotos) {
-    if (f.vista === 'cima' || f.vista === 'outra' || f.boneco.length < 3) continue;
-    const c = caixaDe(f.boneco);
+    if (f.vista === 'cima' || f.vista === 'outra' || (f.boneco.length < 3 && !f.mascara)) continue;
+    const c = caixaDoBoneco(f);
     if (c.y1 > c.y0) m.set(f.indice, alturaCm / (c.y1 - c.y0));
   }
   return m;
@@ -40,8 +41,7 @@ const pontas = (ds: number[], fecharInicio: boolean, fecharFim: boolean): number
 };
 
 /** Larguras horizontais de baixo para cima (eixo vertical da foto). */
-function perfilVertical(pts: Ponto[], n: number): { larguras: number[]; altura: number } {
-  const pontos = pontosDa(mascaraDe(pts));
+function perfilVertical(pontos: Ponto[], n: number): { larguras: number[]; altura: number } {
   const eixo = { centro: pontos.reduce<Ponto>((s, p) => [s[0] + p[0] / pontos.length, s[1] + p[1] / pontos.length], [0, 0]), dir: [0, -1] as Ponto, perp: [1, 0] as Ponto };
   const f = fatiar(pontos, eixo, n, PASSO);
   return { larguras: f.larguras, altura: f.fim - f.inicio };
@@ -70,10 +70,13 @@ function contarDentro(pts: readonly Ponto[], m: Mascara): number {
 }
 
 /** Eixo da peça numa foto; a ponta de encaixe é a que fica mais perto do centro da peça de destino. */
-function geometria(f: FotoSegmentada, c: ContornoParte, dest: ContornoParte | undefined, k: number): Geometria {
-  const pontos = pontosDa(mascaraDe(c.pontos));
-  const destPts = dest ? pontosDa(mascaraDe(dest.pontos)) : [];
-  const destCaixa = destPts.length ? caixaDe(destPts) : caixaDe(f.boneco);
+function geometria(f: FotoSegmentada, c: ContornoParte, dest: ContornoParte | undefined, k: number, raizId: string): Geometria {
+  const doPoligono = pontosDa(mascaraDe(c.pontos));
+  const daRegiao = regiao(f, c);
+  // Peça toda escondida (sem pixel próprio): fica o contorno da IA.
+  const pontos = daRegiao.length >= 4 ? daRegiao : doPoligono;
+  const destPts = dest ? regiao(f, dest, dest.id === raizId) : [];
+  const destCaixa = destPts.length ? caixaDe(destPts) : caixaDoBoneco(f);
   const destCentro: Ponto = [(destCaixa.x0 + destCaixa.x1) / 2, (destCaixa.y0 + destCaixa.y1) / 2];
   const eixo = eixoPrincipal(pontos);
   const fat = fatiar(pontos, eixo, N, PASSO);
@@ -133,9 +136,9 @@ export function medirAnalise(seg: Segmentacao, base: AnalisePartes): Medicao {
   const cRaizF = contorno(frente, raiz.id);
   if (cRaizF) {
     const kf = esc.get(frente.indice)!;
-    const pf = perfilVertical(cRaizF.pontos, N);
+    const pf = perfilVertical(regiao(frente, cRaizF, true), N);
     const cRaizL = contorno(lado, raiz.id);
-    const pl = cRaizL && lado && esc.has(lado.indice) ? perfilVertical(cRaizL.pontos, N) : undefined;
+    const pl = cRaizL && lado && esc.has(lado.indice) ? perfilVertical(regiao(lado, cRaizL, true), N) : undefined;
     const kl = lado ? esc.get(lado.indice) ?? kf : kf;
     const diam = pf.larguras.map((w, i) => {
       const larg = w * kf;
@@ -175,7 +178,7 @@ export function medirAnalise(seg: Segmentacao, base: AnalisePartes): Medicao {
     const vistas = [frente, costas, lado].filter((f): f is FotoSegmentada => !!f && esc.has(f.indice))
       .map((f) => ({ f, c: contorno(f, id) }))
       .filter((x): x is { f: FotoSegmentada; c: ContornoParte } => !!x.c)
-      .map((x) => geometria(x.f, x.c, contorno(x.f, destinoId), esc.get(x.f.indice)!));
+      .map((x) => geometria(x.f, x.c, contorno(x.f, destinoId), esc.get(x.f.indice)!, raiz.id));
     if (!vistas.length) { if (antiga) { partes.push(antiga); notas.push(`${id}: sem contorno utilizável; mantida a leitura atual.`); } continue; }
     const ehLado = (g: Geometria): boolean => g.f.vista === 'lado-direito' || g.f.vista === 'lado-esquerdo';
     const fb = vistas.filter((g) => !ehLado(g)).sort((a, b) => b.area - a.area)[0];

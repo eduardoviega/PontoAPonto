@@ -9,7 +9,7 @@ import { gerarProjeto } from '../pipeline.ts';
 import { lerProjetoSalvo, salvarProjeto } from '../projetos.ts';
 import type { Previa } from '../previa.ts';
 import type { AnalisePartes } from '../tipos.ts';
-import { mascaraVazia, preencherPoligono } from './mascara.ts';
+import { mascaraDoBoneco } from './particao.ts';
 import { medirAnalise } from './medir.ts';
 import { ajustar, avaliar, quadrosDaFoto } from './ajuste.ts';
 import type { Segmentacao } from './segmentacao.ts';
@@ -22,11 +22,9 @@ export function notas(seg: Segmentacao, previa: Previa): { foto: number; vista: 
   const saida: { foto: number; vista: string; nota: number }[] = [];
   for (const f of seg.fotos) {
     const v = VISTA_DA_FOTO[f.vista];
-    if (!v || f.boneco.length < 3) continue;
-    // Contorno do boneco grosseiro (uma caixa): usa a união dos contornos das partes.
-    const foto = mascaraVazia(4);
-    if (f.boneco.length > 6) preencherPoligono(foto, f.boneco);
-    else for (const c of f.partes) preencherPoligono(foto, c.pontos);
+    if (!v || (f.boneco.length < 3 && !f.mascara)) continue;
+    // Recorte exato quando há; senão o contorno da IA (ou a união das partes, se ele for só uma caixa).
+    const foto = mascaraDoBoneco(f);
     saida.push({ foto: f.indice, vista: f.vista, nota: notaSilhueta(foto, silhuetaDaPrevia(previa, v), v) });
   }
   return saida;

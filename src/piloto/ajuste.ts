@@ -11,7 +11,8 @@ import { gerarParte } from '../gerador.ts';
 import { montarPrevia, type Previa, type Vec3 } from '../previa.ts';
 import type { AnalisePartes, Direcao, Parte, Receita } from '../tipos.ts';
 import { DIRECOES } from '../tipos.ts';
-import { type Mascara, type Ponto, caixaDe, preencherPoligono } from './mascara.ts';
+import type { Ponto } from './mascara.ts';
+import { caixaDoBoneco, mascaraDoBoneco, rotular } from './particao.ts';
 import type { FotoSegmentada, Segmentacao } from './segmentacao.ts';
 import { triangulosDaPrevia, type Vista } from './silhueta.ts';
 
@@ -33,9 +34,6 @@ interface QuadroFoto {
   espelhar?: boolean;
 }
 
-function mascaraQuadro(): Mascara {
-  return { largura: LARG, altura: ALT, passo: 1, px: new Uint8Array(LARG * ALT) };
-}
 
 /** Transformação que põe a caixa (y0..y1, centro x) na altura do quadro, centralizada. */
 function transformacao(c: { x0: number; y0: number; x1: number; y1: number }): (p: Ponto) => Ponto {
@@ -49,26 +47,27 @@ export function quadrosDaFoto(seg: Segmentacao, ids: readonly string[]): QuadroF
   for (const f of seg.fotos) {
     const vista = VISTA_DA_FOTO[f.vista];
     if (!vista) continue;
-    const contornoBoneco = f.boneco.length > 6 ? f.boneco : f.partes.flatMap((c) => c.pontos);
-    if (contornoBoneco.length < 3) continue;
-    const t = transformacao(caixaDe(contornoBoneco));
+    const boneco = mascaraDoBoneco(f);
+    const caixa = caixaDoBoneco(f);
+    if (caixa.y1 <= caixa.y0) continue;
+    const { rot } = rotular(f);
+    // Cada pixel do quadro volta para a grade da foto (amostragem inversa da mesma transformação do 3D).
+    const s = (ALT - 1) / (caixa.y1 - caixa.y0);
+    const cx = (caixa.x0 + caixa.x1) / 2;
     const mapa: Mapa = { px: new Uint8Array(LARG * ALT) };
-    // Silhueta inteira = 255 (fundo do boneco ainda não atribuído a peça).
-    const tudo = preencherPoligono(mascaraQuadro(), contornoBoneco.map(t));
-    if (f.boneco.length > 6) for (let i = 0; i < tudo.px.length; i++) if (tudo.px[i]) mapa.px[i] = 255;
-    // Peças da maior para a menor: a menor (bico, olho) fica por cima.
-    const comArea = f.partes.map((c) => {
-      const m = preencherPoligono(mascaraQuadro(), c.pontos.map(t));
-      let area = 0;
-      for (const v of m.px) area += v;
-      return { id: c.id, m, area };
-    }).sort((a, b) => b.area - a.area);
     const presentes = new Set<number>();
-    for (const { id, m } of comArea) {
-      const k = ids.indexOf(id) + 1;
-      if (k <= 0) continue;
-      presentes.add(k);
-      for (let i = 0; i < m.px.length; i++) if (m.px[i]) mapa.px[i] = k;
+    for (let j = 0; j < ALT; j++) {
+      for (let i = 0; i < LARG; i++) {
+        const x = (i + 0.5 - LARG / 2) / s + cx, y = (j + 0.5) / s + caixa.y0;
+        const gi = Math.floor(x / boneco.passo), gj = Math.floor(y / boneco.passo);
+        if (gi < 0 || gj < 0 || gi >= boneco.largura || gj >= boneco.altura) continue;
+        const q = gj * boneco.largura + gi;
+        if (!boneco.px[q]) continue;
+        const r = rot[q]!;
+        const k = r > 0 ? ids.indexOf(f.partes[r - 1]!.id) + 1 : 0;
+        mapa.px[j * LARG + i] = k > 0 ? k : 255;
+        if (k > 0) presentes.add(k);
+      }
     }
     saida.push({ indice: f.indice, vista, mapa, presentes });
   }
