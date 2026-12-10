@@ -22,6 +22,7 @@
     "testar-ia": "node --experimental-strip-types --no-warnings src/testar-ia.ts",
     "segmentar": "node --experimental-strip-types --no-warnings src/piloto/segmentar.ts",
     "piloto": "node --experimental-strip-types --no-warnings src/piloto/comparar.ts",
+    "recortar": ".venv/Scripts/python scripts/recortar.py",
     "projetos": "node --experimental-strip-types --no-warnings src/projetos.ts"
   },
   "dependencies": {

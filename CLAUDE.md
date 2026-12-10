@@ -64,20 +64,24 @@ A abordagem "só prompt" entra apenas como comparação na apresentação.
   Evite gastar cota em testes manuais: os testes automáticos usam IA falsa.
 
 ## Piloto "medir a foto" (branch `piloto-silhueta`, 10/12/2026)
-Worktree separada (`../amigurumi-silhueta`), só com Pou, Red e Patrick. Fluxo novo, em 4 etapas:
-1. A IA só **contorna** cada parte em cada foto (`src/piloto/segmentacao.ts`, coordenadas 0–1000, sem medidas).
-2. O código mede (`src/piloto/medir.ts`): escala pela altura total; perfil do corpo pela frente + profundidade do lado
-   (larguras no meio de cada trecho, faixa fina; base plana, topo fechado); peças que se projetam medidas na foto de
-   lado; peça fechada que segue um círculo vira esfera.
-3. O código confere e ajusta (`src/piloto/ajuste.ts`): mapas de peças da foto e do 3D (com profundidade) no mesmo
-   quadro; nota = ½ silhueta + ½ média por peça; busca por coordenadas em largura (com vizinhos), comprimento, altura,
-   ângulo, direção e giro (peça achatada: `posicao.giroGraus`), com penalidade de degraus no perfil. O 3D avaliado
-   sai da receita, então a receita final é a ajustada.
-4. `npm run piloto <bonecos>` grava `resultados/piloto/piloto.md` e os projetos `<boneco>-medido` (aparecem na interface).
-Resultados (silhueta atual → medido → ajustado): Red 71 → 80 → 81%, Pou 73 → 80 → 85%, Patrick 72 → 76 → 85%.
-Por peça: Red 53 → 68%, Pou 69 → 82%, Patrick 59 → 65%. Patrick ainda com a segmentação grosseira do `flash-lite`
-(o Gemini deu 503 ao refazer; `npm run segmentar patrick-20cm -- --refazer`). Prévia: enchimento sobe no mínimo 15%
-por carreira (com 30% a base reta virava cone).
+Worktree separada (`../amigurumi-silhueta`), só com Pou, Red e Patrick. Fluxo novo:
+1. Recorte exato do boneco em cada foto, sem IA de nuvem: `npm run recortar <bonecos>` (rembg num `.venv` local,
+   modelo isnet-general-use) → `resultados/piloto/mascaras/`.
+2. A IA só **contorna** partes e detalhes em cada foto (`src/piloto/segmentacao.ts`, 0–1000, sem medidas;
+   `npm run segmentar <boneco>`, 1 chamada). Cada pixel do recorte vai para o menor contorno que o contém; o resto
+   herda do vizinho (`src/piloto/particao.ts`).
+3. O código mede (`src/piloto/medir.ts`): escala pela altura; corpo pela frente + profundidade do lado (base plana,
+   topo fechado); demais peças ao longo da direção em que saem do corpo, na foto de lado quando se projetam;
+   inclinação contínua (`posicao.elevacaoGraus`); bola → esfera; peça achatada com contorno real (`Parte.recorte`,
+   placa no 3D) e pontas (receita: pontas separadas que se juntam); detalhes medidos no contorno deles.
+4. O código confere e ajusta (`src/piloto/ajuste.ts`): mapas de peças da foto e do 3D (com profundidade); nota =
+   ½ silhueta + ½ média por peça; busca por coordenadas (larguras com vizinhos, comprimento, altura, ângulo,
+   direção, inclinação, giro) com penalidade de degraus. O 3D avaliado sai da receita.
+5. Interface: bloco "Semelhança com as fotos" (nota por peça, atualiza a cada mudança na tela de ajuste) e botão
+   "Ajustar às fotos" (`/api/semelhanca`, `/api/ajustar-fotos`, sem IA). `npm run piloto <bonecos>` grava
+   `resultados/piloto/piloto.md` e os projetos `<boneco>-medido`.
+Prévia: enchimento sobe no mínimo 15% por carreira e o fechamento fica plano (sem ponta no topo).
+Reserva do Gemini: modelo com 503 passa para o próximo.
 
 ## Cronograma restante
 | Dia | Tarefa | Situação |
