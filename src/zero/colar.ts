@@ -2,8 +2,8 @@
 // plana larga sai para fora nas pontas (a sobrancelha de 7,5 cm do Red ficava 1 cm solta). O relevo guarda, numa
 // grade no plano da peça, quanto a superfície do destino está abaixo desse plano; quem desenha empurra cada vértice.
 
-import type { Previa, Relevo, Vec3 } from '../previa.ts';
-import { triangulosDaPrevia } from '../piloto/silhueta.ts';
+import type { InstanciaPrevia, PecaPrevia, Previa, Relevo, Vec3 } from '../previa.ts';
+import { aneisDaEspinha, triangulosDaPrevia } from '../piloto/silhueta.ts';
 
 type Tri = [Vec3, Vec3, Vec3];
 
@@ -170,19 +170,17 @@ export function dentro(p: Vec3, tris: readonly Tri[]): boolean {
  * A boca medida fica na superfície da malha; o corpo da receita é redondo (o do Patrick é oval), então nas laterais
  * a boca dos braços e das pernas ficava para fora e a peça aparecia solta. Prolonga reto, da boca para o ponto mais
  * perto do corpo (para cima na perna, para dentro no braço), até 14 de 16 pontos da borda ficarem dentro dele; no
- * máximo 12 carreiras. Se não chega, fica o melhor encontrado (com 10 pontos dentro, ao menos) ou nada.
+ * máximo 12 carreiras. Se não chega, fica o melhor encontrado (com 13 pontos dentro, ao menos) ou nada.
  */
 export function carreirasParaEncostar(previa: Previa, abertas: ReadonlySet<string>, raiz: string, carreiraCm = 0.35): Map<string, number> {
   const corpo = triangulosDaPrevia({ ...previa, pecas: previa.pecas.filter((p) => p.parteId === raiz), detalhes: [] }, 32);
   const saida = new Map<string, number>();
   for (const peca of previa.pecas) {
     if (!abertas.has(peca.parteId) || peca.recorte || peca.parteId === raiz) continue;
-    const r = peca.perfil.at(-1)![0] * Math.max(...peca.escalaXZ);
     let precisa = 0;
     for (const inst of peca.instancias) {
       if (inst.relevo) continue;
-      const k = carreirasDaCopia(peca.perfil, inst, r, corpo, carreiraCm).k;
-      precisa = Math.max(precisa, k);
+      precisa = Math.max(precisa, carreirasDaCopia(peca, inst, corpo, carreiraCm));
     }
     if (precisa > 0) saida.set(peca.parteId, precisa);
   }
@@ -209,20 +207,32 @@ export function bocaEDirecao(perfil: readonly [number, number][], inst: { origem
   return { boca, t: [-n[0], -n[1], -n[2]] };
 }
 
-function carreirasDaCopia(perfil: readonly [number, number][], inst: { origem: Vec3; eixo: Vec3; espinha?: Vec3[] }, r: number, corpo: readonly Tri[], carreiraCm: number): { k: number } {
-  const { boca, t } = bocaEDirecao(perfil, inst, corpo);
-  const u = unit(cruz(Math.abs(t[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], t));
-  const v = cruz(t, u);
+/**
+ * Carreiras retas que esta cópia precisa: conta com os mesmos anéis que a prévia desenha (aneisDaEspinha, com a
+ * direção suavizada), não com um anel ideal; senão a borda aberta do último anel, inclinada, ainda aparece fora do
+ * corpo (o alto do braço e das pernas do Patrick). Pronto quando os 16 pontos da borda ficam dentro do corpo.
+ */
+function carreirasDaCopia(peca: PecaPrevia, inst: InstanciaPrevia, corpo: readonly Tri[], carreiraCm: number): number {
+  const { boca, t } = bocaEDirecao(peca.perfil, inst, corpo);
+  const [sx, sz] = peca.escalaXZ;
+  const giro = ((inst.giroGraus ?? peca.giroGraus ?? 0) * Math.PI) / 180;
+  const [rFim, yFim] = peca.perfil.at(-1)!;
   let melhor = { k: 0, n: -1 };
   for (let k = 0; k <= 12; k++) {
-    const c = boca.map((x, i) => x + t[i]! * k * carreiraCm) as Vec3;
-    let n = 0;
-    for (let j = 0; j < 16; j++) {
-      const a = (2 * Math.PI * j) / 16;
-      if (dentro(c.map((x, i) => x + (u[i]! * Math.cos(a) + v[i]! * Math.sin(a)) * r) as Vec3, corpo)) n++;
+    const perfil = [...peca.perfil, ...Array.from({ length: k }, (_, j): [number, number] => [rFim, yFim + (j + 1) * carreiraCm])];
+    let borda: Vec3[];
+    if (inst.espinha?.length) {
+      const espinha = [...inst.espinha, ...Array.from({ length: k }, (_, j) => boca.map((x, i) => x + t[i]! * (j + 1) * carreiraCm) as Vec3)];
+      borda = aneisDaEspinha(perfil, inst.origem, inst.eixo, espinha, sx, sz, giro, 16).at(-1)!.slice(0, 16);
+    } else {
+      const e = unit(inst.eixo);
+      const u = unit(cruz(Math.abs(e[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], e)), v = cruz(e, u);
+      const c = inst.origem.map((x, i) => x + e[i]! * perfil.at(-1)![1]) as Vec3;
+      borda = Array.from({ length: 16 }, (_, j) => c.map((x, i) => x + (u[i]! * Math.cos((2 * Math.PI * j) / 16) * sx + v[i]! * Math.sin((2 * Math.PI * j) / 16) * sz) * rFim) as Vec3);
     }
-    if (n >= 14) return { k };
+    const n = borda.filter((p) => dentro(p, corpo)).length;
+    if (n === 16) return k;
     if (n > melhor.n) melhor = { k, n };
   }
-  return { k: melhor.n >= 10 ? melhor.k : 0 };
+  return melhor.n >= 13 ? melhor.k : 0;
 }

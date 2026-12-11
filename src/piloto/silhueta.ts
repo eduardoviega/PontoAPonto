@@ -85,9 +85,9 @@ export function triangulosDaPrevia(previa: Previa, lados = 24): [Vec3, Vec3, Vec
 /** Altura de uma carreira (cm): abaixo disso entre vizinhas, a direção da espinha não é confiável. */
 const CARREIRA_CM_ESPINHA = 0.35;
 
-export function aneisNaEspinha(
+export function aneisDaEspinha(
   perfil: readonly [number, number][], origem: Vec3, eixo: Vec3, espinha: readonly Vec3[], sx: number, sz: number, giro: number, lados: number,
-): [Vec3, Vec3, Vec3][] {
+): Vec3[][] {
   const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const soma = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]];
   const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -148,6 +148,14 @@ export function aneisNaEspinha(
     }
     aneis.push(anel);
   }
+  return aneis;
+}
+
+/** Triângulos dos anéis de `aneisDaEspinha` (um tubo aberto nas pontas). */
+export function aneisNaEspinha(
+  perfil: readonly [number, number][], origem: Vec3, eixo: Vec3, espinha: readonly Vec3[], sx: number, sz: number, giro: number, lados: number,
+): [Vec3, Vec3, Vec3][] {
+  const aneis = aneisDaEspinha(perfil, origem, eixo, espinha, sx, sz, giro, lados);
   const tris: [Vec3, Vec3, Vec3][] = [];
   for (let i = 0; i + 1 < aneis.length; i++) {
     for (let k = 0; k < lados; k++) {

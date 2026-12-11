@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { relevoSobre } from '../src/zero/colar.ts';
+import { dentro, relevoSobre } from '../src/zero/colar.ts';
 import { colarNoRelevo, type Vec3 } from '../src/previa.ts';
 
 /** Esfera de raio R (triângulos) centrada na origem. */
@@ -44,4 +44,12 @@ test('faixas da foto vão para as carreiras pela altura medida, não pela posiç
     // Até 2,5 cm (25% de 10) ficam as carreiras 1–5, não só as 2 ou 3 primeiras.
     assert.deepEqual(cores, ['verde', 'verde', 'verde', 'verde', 'verde', 'rosa', 'rosa', 'rosa', 'rosa', 'rosa'], contagens.join(','));
   }
+});
+
+test('dentro: ponto dentro e fora de uma esfera fechada', () => {
+  const tris = esfera(5);
+  assert.ok(dentro([0, 0, 0], tris));
+  assert.ok(dentro([4.5, 0.3, 0.2], tris));
+  assert.ok(!dentro([5.5, 0, 0], tris));
+  assert.ok(!dentro([0, 9, 0], tris));
 });
