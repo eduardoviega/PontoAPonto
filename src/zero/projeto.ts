@@ -41,6 +41,8 @@ export interface PecaMedida {
   recorte?: number[];
   /** Centro de cada carreira (mundo, cm). */
   espinha?: Vec3[];
+  /** Largura/profundidade de cada carreira (corpo medido por cortes). */
+  proporcoes?: number[];
 }
 
 /**
@@ -139,6 +141,7 @@ export function analiseDaMalha(c: CarreirasDoBoneco, segPartes: readonly ParteSe
       origem, eixo,
       ...(p.largura ? { giroGraus: giroPara(eixo, p.largura) } : {}),
       ...(p.espinha?.length && !(p.achatada && p.aberto) && (ESPINHA === 'todas' || (ESPINHA === 'corpo' && raiz)) ? { espinha: p.espinha } : {}),
+      ...(p.proporcoes?.length && p.espinha?.length ? { proporcoes: p.proporcoes } : {}),
     }));
     while (encaixes.length < quantidade) encaixes.push(espelhar(encaixes[0]!));
     const fechada = !base.aberto;
@@ -252,9 +255,9 @@ export async function projetoDaMalha(boneco: string, ia?: ModeloIA): Promise<{ a
   const abertas = new Set(v.valor.partes.filter((p) => p.aberto && !p.achatada && !p.aplique && p.carreirasMedidas?.length).map((p) => p.id));
   const extras = carreirasParaEncostar(rascunho.previa, abertas, c.raiz);
   const trisCorpo = triangulosDaPrevia({ ...rascunho.previa, pecas: rascunho.previa.pecas.filter((p) => p.parteId === c.raiz), detalhes: [] }, 32);
-  for (const [id, k] of extras) {
-    const pecaPrevia = rascunho.previa.pecas.find((x) => x.parteId === id)!;
+  for (const [id, { k, direcoes }] of extras) {
     const p = v.valor.partes.find((x) => x.id === id)!;
+    const pecaPrevia = rascunho.previa.pecas.find((x) => x.parteId === id)!;
     const ultima = p.carreirasMedidas!.at(-1)!;
     p.carreirasMedidas = [...p.carreirasMedidas!, ...Array<number>(k).fill(ultima)];
     p.dimensoesCm = {
@@ -262,10 +265,11 @@ export async function projetoDaMalha(boneco: string, ia?: ModeloIA): Promise<{ a
       altura: Math.round(p.carreirasMedidas.length * CARREIRA_CM * 10) / 10,
       perfil: perfilResumido(p.carreirasMedidas.map((n) => n / 3), false),
     };
-    // Espinha: as carreiras novas seguem reto da boca para o corpo (a mesma direção usada na conta).
-    p.encaixes = p.encaixes?.map((e) => {
+    // Espinha: as carreiras novas seguem reto da boca na direção escolhida para cada cópia (a mesma da conta).
+    p.encaixes = p.encaixes?.map((e, n) => {
       if (!e.espinha?.length) return e;
-      const { boca, t } = bocaEDirecao(pecaPrevia.perfil, e, trisCorpo);
+      const { boca } = bocaEDirecao(pecaPrevia.perfil, e, trisCorpo);
+      const t = direcoes[n] ?? direcoes[0]!;
       const mais = Array.from({ length: k }, (_, j) => [0, 1, 2].map((i) => Number((boca[i]! + t[i]! * (j + 1) * CARREIRA_CM).toFixed(3))) as Vec3);
       return { ...e, espinha: [...e.espinha, ...mais] };
     });

@@ -769,6 +769,12 @@ function desenharCena(previa) {
   $('btn-mostrar-tudo').hidden = true;
 }
 
+/** Semi-eixos f·√a e f/√a: elipse de proporção a com a volta do círculo de raio 1 (igual a silhueta.ts). */
+function fatorElipse(a) {
+  const s = Math.sqrt(Math.max(0.1, a));
+  return 2 / (3 * (s + 1 / s) - Math.sqrt((3 * s + 1 / s) * (s + 3 / s)));
+}
+
 /**
  * Anéis da peça ao longo da espinha medida (igual a aneisNaEspinha em src/piloto/silhueta.ts): o anel da carreira i
  * fica no centro medido (o anel mágico na origem), perpendicular à tangente da espinha, com o raio da receita; o
@@ -792,11 +798,14 @@ function geometriaNaEspinha(perfil, inst, [sx, sz], giro, de, ate, lados) {
   const o = centros[0].clone();
   const alt = centros.map((c) => c.clone().sub(o).dot(eixo));
   const lat = centros.map((c, i) => c.clone().sub(o).addScaledVector(eixo, -alt[i]));
+  // Janela do tamanho do anel e peso pelo raio² (igual a silhueta.ts): o fechamento não puxa o corpo de lado.
   const suaves = centros.map((_, i) => {
     const p = new THREE.Vector3();
     let w = 0;
-    for (let j = Math.max(0, i - 4); j <= Math.min(centros.length - 1, i + 4); j++) {
-      const k = Math.exp(-((j - i) ** 2) / (2 * 1.5 * 1.5));
+    const sigma = Math.max(1.5, (0.5 * perfil[i][0]) / 0.35);
+    const raio = Math.ceil(2.5 * sigma);
+    for (let j = Math.max(0, i - raio); j <= Math.min(centros.length - 1, i + raio); j++) {
+      const k = Math.exp(-((j - i) ** 2) / (2 * sigma * sigma)) * (perfil[j][0] + 0.3) ** 2;
       p.addScaledVector(lat[j], k);
       w += k;
     }
@@ -825,9 +834,13 @@ function geometriaNaEspinha(perfil, inst, [sx, sz], giro, de, ate, lados) {
     if (i < de || i > ate) continue;
     const v = new THREE.Vector3().crossVectors(u, t);
     const r = Math.max(perfil[i][0], 0.001);
+    // Seção oval medida, com a mesma volta (igual a silhueta.ts).
+    const pr = inst.proporcoes?.length ? inst.proporcoes[Math.min(Math.max(i - 1, 0), inst.proporcoes.length - 1)] : 1;
+    const f = pr === 1 ? 1 : fatorElipse(pr);
+    const ex = sx * f * Math.sqrt(pr), ez = sz * f / Math.sqrt(pr);
     for (let k = 0; k <= lados; k++) {
       const a = (2 * Math.PI * k) / lados;
-      const p = centros[i].clone().addScaledVector(u, r * Math.sin(a) * sx).addScaledVector(v, r * Math.cos(a) * sz);
+      const p = centros[i].clone().addScaledVector(u, r * Math.sin(a) * ex).addScaledVector(v, r * Math.cos(a) * ez);
       pos.push(p.x, p.y, p.z);
       uv.push(k / lados, (i - de) / Math.max(1, ate - de));
     }

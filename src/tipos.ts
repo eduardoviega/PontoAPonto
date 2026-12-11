@@ -120,7 +120,7 @@ interface ParteBase {
    * origem): o ponto do anel mágico e a direção em que a peça cresce. Quando existe, a prévia usa isto em vez de
    * calcular pela posição descrita.
    */
-  encaixes?: { origem: [number, number, number]; eixo: [number, number, number]; giroGraus?: number; espinha?: [number, number, number][] }[];
+  encaixes?: { origem: [number, number, number]; eixo: [number, number, number]; giroGraus?: number; espinha?: [number, number, number][]; proporcoes?: number[] }[];
   /**
    * Seção da peça na carreira mais larga, medida na malha: largura (lado a lado) e profundidade (frente-costas).
    * Achatada (uma passa a outra em 25% ou mais) com `carreirasMedidas`: a receita começa com corrente (oval) e os

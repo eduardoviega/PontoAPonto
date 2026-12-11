@@ -26,6 +26,8 @@ export interface InstanciaPrevia {
    * à espinha, com o raio da receita. Mostra a postura da peça cheia (curvada, inclinada) sem mudar as contagens.
    */
   espinha?: Vec3[];
+  /** Largura/profundidade de cada carreira medida (a carreira vira elipse com a mesma volta). */
+  proporcoes?: number[];
   /** Peça plana (aplique) colada na superfície do destino: cada vértice desce até ela (ver `colarNoRelevo`). */
   relevo?: Relevo;
 }
@@ -447,6 +449,7 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
         origem: e.origem, eixo: e.eixo, medida: true,
         ...(e.giroGraus !== undefined ? { giroGraus: e.giroGraus } : {}),
         ...(e.espinha?.length ? { espinha: e.espinha } : {}),
+        ...(e.proporcoes?.length ? { proporcoes: e.proporcoes } : {}),
       });
     }
     medidasNaMalha.add(p.id);
@@ -489,13 +492,30 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
     const copias = destino.instancias.length;
     const repartir = copias > 1 && det.quantidade % copias === 0;
     const porCopia = repartir ? det.quantidade / copias : det.quantidade;
+    // Par espelhado (olhos, sobrancelhas): as duas peças não podem se sobrepor. Com o ângulo lido pequeno (15°),
+    // as sobrancelhas do Patrick viravam uma só no meio da testa. Abre o ângulo até a distância entre os centros
+    // dar a largura da peça na horizontal (linhas bordadas ganham 0,4 cm de folga entre si).
+    const rot = (c.rotacaoGraus * Math.PI) / 180;
+    const larguraH = c.forma === 'linha' || c.forma === 'arco'
+      ? c.tamanhoCm * Math.abs(Math.cos(rot)) + 0.4
+      : Math.max(c.larguraCm * Math.abs(Math.cos(rot)), c.tamanhoCm * Math.abs(Math.sin(rot)));
+    let posPar = det.posicao;
+    if (porCopia === 2 && det.posicao.anguloGraus !== undefined) {
+      for (let extra = 0; extra <= 60; extra += 2) {
+        const pos = { ...det.posicao, anguloGraus: det.posicao.anguloGraus + extra };
+        const a0 = encaixe(pos, 0, 2, destino, mDestino, base, false).superficie;
+        const a1 = encaixe(pos, 1, 2, destino, mDestino, base, false).superficie;
+        posPar = pos;
+        if (norma(somar(a0, escalar(a1, -1))) >= larguraH) break;
+      }
+    }
     for (const b of repartir ? destino.instancias : [base]) {
       for (let k = 0; k < porCopia; k++) {
         // 3 ou mais iguais com uma posição só (estampa, pintas): uma altura só não forma coluna, então ficam
         // espalhados em volta da peça, a partir do ângulo lido; até 2, o par espelhado de sempre (olhos).
         const { superficie, d } = porCopia >= 3
           ? encaixe({ ...det.posicao, anguloGraus: ((det.posicao.anguloGraus ?? 0) + (360 * k) / porCopia) % 360 }, 0, 1, destino, mDestino, b, false)
-          : encaixe(det.posicao, k, porCopia, destino, mDestino, b, false);
+          : encaixe(posPar, k, porCopia, destino, mDestino, b, false);
         // No par, a segunda peça é espelhada: o giro também.
         const espelhar = det.quantidade > 1 && instancias.length % 2 === 1;
         instancias.push({ origem: arred(superficie), eixo: arred(d), direita: arred(direitaNoPlano(d)), rotacaoGraus: espelhar ? -c.rotacaoGraus : c.rotacaoGraus });

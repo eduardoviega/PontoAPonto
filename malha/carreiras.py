@@ -292,7 +292,7 @@ def medir_corpo_por_cortes(V: np.ndarray, F: np.ndarray, tampa: np.ndarray) -> d
     perfil = [(0.0, y0)] + list(zip(raio.tolist(), alturas.tolist())) + [(0.0, y1)]
     pr = np.array(perfil)
     s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pr, axis=0), axis=1))])
-    contagens, comprimentos, espinha = [], [], []
+    contagens, comprimentos, espinha, proporcoes = [], [], [], []
     k = 1
     maior = 0
     while k * CARREIRA_CM < s[-1] - CARREIRA_CM * 0.5:
@@ -309,11 +309,16 @@ def medir_corpo_por_cortes(V: np.ndarray, F: np.ndarray, tampa: np.ndarray) -> d
         contagens.append(max(6, int(round(L * PONTOS_CM))))
         c = centros[j] if centros[j] is not None else np.array([0.0, y, 0.0])
         espinha.append([round(float(c[0]), 3), round(float(y), 3), round(float(c[2]), 3)])
+        proporcoes.append(secoes[j][0] / max(secoes[j][1], 1e-6) if secoes[j] else 1.0)
         maior = max(maior, contagens[-1])
         k += 1
     pico = int(np.argmax(contagens)) if contagens else 0
     corte = next((n for n in range(pico + 1, len(comprimentos)) if comprimentos[n] * PONTOS_CM < 8), len(contagens))
     contagens, comprimentos, espinha = contagens[:corte], comprimentos[:corte], espinha[:corte]
+    # Proporção largura/profundidade de cada carreira (suavizada, entre 0,6 e 1,8): a prévia desenha a carreira como
+    # elipse com a mesma volta. Com círculo, o tronco do Patrick (largo por causa da base dos braços) estufava para a
+    # frente e para trás e o perfil ondulava na bermuda, que é redonda.
+    proporcoes = np.clip(gaussian_filter1d(np.log(np.clip(proporcoes[:corte], 0.3, 3.0)), 3.0, mode="nearest"), np.log(0.6), np.log(1.8)) if corte else []
     # Seção típica: mediana da proporção largura/profundidade nas fatias do meio (20% a 80% da altura), com o tamanho
     # da fatia mais larga. A fatia mais larga sozinha engana (no Patrick, os ombros com as tampas dos braços).
     meio = [secoes[j] for j in range(len(alturas)) if secoes[j] and 0.2 <= (alturas[j] - y0) / (y1 - y0) <= 0.8]
@@ -329,6 +334,7 @@ def medir_corpo_por_cortes(V: np.ndarray, F: np.ndarray, tampa: np.ndarray) -> d
         "contagens": contagens, "comprimentosCm": comprimentos, "aberto": False, "achatada": False, "aplique": False,
         "origem": [round(float(x), 3) for x in origem], "eixo": [0.0, 1.0, 0.0],
         "comprimentoCm": round(y1 - y0, 2), "areaCm2": round(float(m.area), 2), "espinha": espinha_suave(espinha),
+        "proporcoes": [round(float(np.exp(x)), 3) for x in proporcoes],
         **({"secao": {"larguraCm": round(sec[0], 2), "profundidadeCm": round(sec[1], 2)}} if sec else {}),
     }
 
@@ -752,12 +758,16 @@ def main() -> None:
             print(f"{pid}#{i}: {len(r['contagens'])} carreiras, pontos {r['contagens'][:3]}…{r['contagens'][-3:]}, "
                   f"{'achatada' if r['achatada'] else modo_de(pid)}")
     corpo = next((p for p in pecas if p["id"] == raiz), None)
-    if corpo:
+    # O prolongamento até o corpo é feito depois, no corpo da receita (src/zero/colar.ts), seguindo a direção da
+    # própria peça; o daqui (na horizontal) fazia uma dobra de ombro nos braços do Patrick.
+    if corpo and os.environ.get("MALHA_ENCOSTAR_PY") == "1":
         for p in pecas:
             if p.pop("membro", False):
                 encostar_no_corpo(p, corpo)
                 if p.get("prolongadoCarreiras"):
                     print(f"{p['id']}#{p['instancia']}: +{p['prolongadoCarreiras']} carreiras para encostar no corpo")
+    for p in pecas:
+        p.pop("membro", None)
     (PASTA / f"{boneco}.carreiras.json").write_text(json.dumps({"boneco": boneco, "raiz": raiz, "pecas": pecas}, ensure_ascii=False, indent=1), encoding="utf8")
 
 

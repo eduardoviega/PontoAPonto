@@ -197,17 +197,15 @@ export function dentro(p: Vec3, tris: readonly Tri[]): boolean {
  * perto do corpo (para cima na perna, para dentro no braço), até 14 de 16 pontos da borda ficarem dentro dele; no
  * máximo 12 carreiras. Se não chega, fica o melhor encontrado (com 13 pontos dentro, ao menos) ou nada.
  */
-export function carreirasParaEncostar(previa: Previa, abertas: ReadonlySet<string>, raiz: string, carreiraCm = 0.35): Map<string, number> {
+export function carreirasParaEncostar(previa: Previa, abertas: ReadonlySet<string>, raiz: string, carreiraCm = 0.35): Map<string, { k: number; direcoes: Vec3[] }> {
   const corpo = triangulosDaPrevia({ ...previa, pecas: previa.pecas.filter((p) => p.parteId === raiz), detalhes: [] }, 32);
-  const saida = new Map<string, number>();
+  const saida = new Map<string, { k: number; direcoes: Vec3[] }>();
   for (const peca of previa.pecas) {
     if (!abertas.has(peca.parteId) || peca.recorte || peca.parteId === raiz) continue;
-    let precisa = 0;
-    for (const inst of peca.instancias) {
-      if (inst.relevo) continue;
-      precisa = Math.max(precisa, carreirasDaCopia(peca, inst, corpo, carreiraCm));
-    }
-    if (precisa > 0) saida.set(peca.parteId, precisa);
+    // A receita é uma só para as cópias: todas ganham o mesmo número de carreiras, cada uma na sua direção.
+    const porCopia = peca.instancias.map((inst) => (inst.relevo ? { k: 0, t: unit(inst.eixo) } : carreirasDaCopia(peca, inst, corpo, carreiraCm)));
+    const k = Math.max(0, ...porCopia.map((x) => x.k));
+    if (k > 0) saida.set(peca.parteId, { k, direcoes: porCopia.map((x) => x.t) });
   }
   return saida;
 }
@@ -233,31 +231,42 @@ export function bocaEDirecao(perfil: readonly [number, number][], inst: { origem
 }
 
 /**
- * Carreiras retas que esta cópia precisa: conta com os mesmos anéis que a prévia desenha (aneisDaEspinha, com a
- * direção suavizada), não com um anel ideal; senão a borda aberta do último anel, inclinada, ainda aparece fora do
- * corpo (o alto do braço e das pernas do Patrick). Pronto quando os 16 pontos da borda ficam dentro do corpo.
+ * Carreiras retas que esta cópia precisa e em que direção: conta com os mesmos anéis que a prévia desenha
+ * (aneisDaEspinha), até os 16 pontos da borda ficarem dentro do corpo. A direção é a de menor dobra que resolve:
+ * seguir a peça reta, a direção geral dela (ponta → boca), meio a meio com a direção para dentro do corpo e, por
+ * último, só para dentro. Ir direto para dentro entortava o bico do Red e fazia um ombro no braço do Patrick.
  */
-function carreirasDaCopia(peca: PecaPrevia, inst: InstanciaPrevia, corpo: readonly Tri[], carreiraCm: number): number {
-  const { boca, t } = bocaEDirecao(peca.perfil, inst, corpo);
+function carreirasDaCopia(peca: PecaPrevia, inst: InstanciaPrevia, corpo: readonly Tri[], carreiraCm: number): { k: number; t: Vec3 } {
+  const { boca, t: dentroCorpo } = bocaEDirecao(peca.perfil, inst, corpo);
+  const e = inst.espinha ?? [];
+  const reta = e.length >= 3 ? unit(sub(e.at(-1)!, e.at(-3)!)) : unit(inst.eixo);
+  const geral = e.length >= 2 ? unit(sub(e.at(-1)!, inst.origem)) : unit(inst.eixo);
+  const meio = (a: Vec3, b: Vec3): Vec3 => unit([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+  const opcoes: Vec3[] = e.length ? [reta, geral, meio(reta, dentroCorpo), meio(geral, dentroCorpo), dentroCorpo] : [unit(inst.eixo)];
   const [sx, sz] = peca.escalaXZ;
   const giro = ((inst.giroGraus ?? peca.giroGraus ?? 0) * Math.PI) / 180;
   const [rFim, yFim] = peca.perfil.at(-1)!;
-  let melhor = { k: 0, n: -1 };
-  for (let k = 0; k <= 12; k++) {
-    const perfil = [...peca.perfil, ...Array.from({ length: k }, (_, j): [number, number] => [rFim, yFim + (j + 1) * carreiraCm])];
-    let borda: Vec3[];
-    if (inst.espinha?.length) {
-      const espinha = [...inst.espinha, ...Array.from({ length: k }, (_, j) => boca.map((x, i) => x + t[i]! * (j + 1) * carreiraCm) as Vec3)];
-      borda = aneisDaEspinha(perfil, inst.origem, inst.eixo, espinha, sx, sz, giro, 16).at(-1)!.slice(0, 16);
-    } else {
-      const e = unit(inst.eixo);
-      const u = unit(cruz(Math.abs(e[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], e)), v = cruz(e, u);
-      const c = inst.origem.map((x, i) => x + e[i]! * perfil.at(-1)![1]) as Vec3;
-      borda = Array.from({ length: 16 }, (_, j) => c.map((x, i) => x + (u[i]! * Math.cos((2 * Math.PI * j) / 16) * sx + v[i]! * Math.sin((2 * Math.PI * j) / 16) * sz) * rFim) as Vec3);
+  // Fica com a direção que resolve com menos carreiras (empate: a de menor dobra, que vem antes na lista).
+  let melhor = { k: 0, n: -1, t: opcoes[0]! };
+  let resolve: { k: number; t: Vec3 } | undefined;
+  for (const t of opcoes) {
+    for (let k = 0; k <= (resolve ? resolve.k - 1 : 12); k++) {
+      const perfil = [...peca.perfil, ...Array.from({ length: k }, (_, j): [number, number] => [rFim, yFim + (j + 1) * carreiraCm])];
+      let borda: Vec3[];
+      if (e.length) {
+        const espinha = [...e, ...Array.from({ length: k }, (_, j) => boca.map((x, i) => x + t[i]! * (j + 1) * carreiraCm) as Vec3)];
+        borda = aneisDaEspinha(perfil, inst.origem, inst.eixo, espinha, sx, sz, giro, 16, inst.proporcoes).at(-1)!.slice(0, 16);
+      } else {
+        const ee = unit(inst.eixo);
+        const u = unit(cruz(Math.abs(ee[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], ee)), v = cruz(ee, u);
+        const c = inst.origem.map((x, i) => x + ee[i]! * perfil.at(-1)![1]) as Vec3;
+        borda = Array.from({ length: 16 }, (_, j) => c.map((x, i) => x + (u[i]! * Math.cos((2 * Math.PI * j) / 16) * sx + v[i]! * Math.sin((2 * Math.PI * j) / 16) * sz) * rFim) as Vec3);
+      }
+      const n = borda.filter((p) => dentro(p, corpo)).length;
+      if (n === 16) { resolve = { k, t }; break; }
+      if (n > melhor.n) melhor = { k, n, t };
     }
-    const n = borda.filter((p) => dentro(p, corpo)).length;
-    if (n === 16) return k;
-    if (n > melhor.n) melhor = { k, n };
   }
-  return melhor.n >= 13 ? melhor.k : 0;
+  if (resolve) return resolve;
+  return melhor.n >= 13 ? { k: melhor.k, t: melhor.t } : { k: 0, t: opcoes[0]! };
 }
