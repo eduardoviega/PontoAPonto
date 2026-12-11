@@ -491,7 +491,11 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
     const porCopia = repartir ? det.quantidade / copias : det.quantidade;
     for (const b of repartir ? destino.instancias : [base]) {
       for (let k = 0; k < porCopia; k++) {
-        const { superficie, d } = encaixe(det.posicao, k, porCopia, destino, mDestino, b, false);
+        // 3 ou mais iguais com uma posição só (estampa, pintas): uma altura só não forma coluna, então ficam
+        // espalhados em volta da peça, a partir do ângulo lido; até 2, o par espelhado de sempre (olhos).
+        const { superficie, d } = porCopia >= 3
+          ? encaixe({ ...det.posicao, anguloGraus: ((det.posicao.anguloGraus ?? 0) + (360 * k) / porCopia) % 360 }, 0, 1, destino, mDestino, b, false)
+          : encaixe(det.posicao, k, porCopia, destino, mDestino, b, false);
         // No par, a segunda peça é espelhada: o giro também.
         const espelhar = det.quantidade > 1 && instancias.length % 2 === 1;
         instancias.push({ origem: arred(superficie), eixo: arred(d), direita: arred(direitaNoPlano(d)), rotacaoGraus: espelhar ? -c.rotacaoGraus : c.rotacaoGraus });

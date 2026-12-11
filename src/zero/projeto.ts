@@ -14,7 +14,7 @@ import { validarAnalise } from '../schema-partes.ts';
 import type { AnalisePartes, Carreira, FaixaCor, Parte } from '../tipos.ts';
 import { anelEmCima } from '../cores.ts';
 import { modeloDoAmbiente, type ModeloIA } from '../ia/cliente.ts';
-import { ajustarPrevia } from './colar.ts';
+import { ajustarPrevia, bocaEDirecao, carreirasParaEncostar } from './colar.ts';
 
 const PASTA = 'resultados/malhas';
 const CARREIRA_CM = 0.35;
@@ -231,7 +231,33 @@ export async function projetoDaMalha(boneco: string, ia?: ModeloIA): Promise<{ a
   if (!v.ok) throw new Error(`análise da malha inválida:\n${v.erros.join('\n')}`);
   // Com IA, a montagem (ordem de costura, posições) é reescrita em texto corrido; as peças são todas medidas, então
   // a IA não escreve nenhuma receita de peça.
-  const projeto = await gerarProjeto(v.valor, { titulo: `${boneco} (medido na malha 3D)`, ...(ia ? { ia } : {}) });
+  // Primeiro sem IA, só para ter o corpo da receita: as peças abertas cuja boca fica fora dele ganham carreiras retas
+  // até encostar (a receita e o 3D continuam iguais). A IA (montagem) entra só na versão final.
+  const titulo = `${boneco} (medido na malha 3D)`;
+  const rascunho = await gerarProjeto(v.valor, { titulo });
+  const abertas = new Set(v.valor.partes.filter((p) => p.aberto && !p.achatada && !p.aplique && p.carreirasMedidas?.length).map((p) => p.id));
+  const extras = carreirasParaEncostar(rascunho.previa, abertas, c.raiz);
+  const trisCorpo = triangulosDaPrevia({ ...rascunho.previa, pecas: rascunho.previa.pecas.filter((p) => p.parteId === c.raiz), detalhes: [] }, 32);
+  for (const [id, k] of extras) {
+    const pecaPrevia = rascunho.previa.pecas.find((x) => x.parteId === id)!;
+    const p = v.valor.partes.find((x) => x.id === id)!;
+    const ultima = p.carreirasMedidas!.at(-1)!;
+    p.carreirasMedidas = [...p.carreirasMedidas!, ...Array<number>(k).fill(ultima)];
+    p.dimensoesCm = {
+      ...p.dimensoesCm,
+      altura: Math.round(p.carreirasMedidas.length * CARREIRA_CM * 10) / 10,
+      perfil: perfilResumido(p.carreirasMedidas.map((n) => n / 3), false),
+    };
+    // Espinha: as carreiras novas seguem reto da boca para o corpo (a mesma direção usada na conta).
+    p.encaixes = p.encaixes?.map((e) => {
+      if (!e.espinha?.length) return e;
+      const { boca, t } = bocaEDirecao(pecaPrevia.perfil, e, trisCorpo);
+      const mais = Array.from({ length: k }, (_, j) => [0, 1, 2].map((i) => Number((boca[i]! + t[i]! * (j + 1) * CARREIRA_CM).toFixed(3))) as Vec3);
+      return { ...e, espinha: [...e.espinha, ...mais] };
+    });
+    console.log(`${boneco} ${id}: +${k} carreiras retas para a boca entrar no corpo`);
+  }
+  const projeto = extras.size || ia ? await gerarProjeto(v.valor, { titulo, ...(ia ? { ia } : {}) }) : rascunho;
   ajustarPrevia(projeto.previa, c.pecas, new Map((v.valor.detalhes ?? []).map((d) => [d.id, d.posicao.presaEm ?? c.raiz])), c.raiz);
   return { analise: v.valor, projeto };
 }

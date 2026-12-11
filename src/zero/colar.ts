@@ -153,3 +153,76 @@ function normalPerto(tris: readonly Tri[], p: Vec3): Vec3 {
   }
   return Math.hypot(...soma) > 1e-9 ? unit(soma) : unit(sub(p, centro));
 }
+
+/** p está dentro do sólido `tris`? Paridade de cruzamentos em 3 direções, por maioria (malha quase fechada). */
+export function dentro(p: Vec3, tris: readonly Tri[]): boolean {
+  let votos = 0;
+  for (const dir of [[0.577, 0.578, 0.577], [-0.6, 0.31, 0.737], [0.21, -0.86, 0.465]] as Vec3[]) {
+    let n = 0;
+    for (const t of tris) if (Number.isFinite(raio(p, dir, t))) n++;
+    if (n % 2 === 1) votos++;
+  }
+  return votos >= 2;
+}
+
+/**
+ * Quantas carreiras retas (mesma contagem da última) cada peça aberta presa no corpo precisa para a boca entrar nele.
+ * A boca medida fica na superfície da malha; o corpo da receita é redondo (o do Patrick é oval), então nas laterais
+ * a boca dos braços e das pernas ficava para fora e a peça aparecia solta. Prolonga reto, da boca para o ponto mais
+ * perto do corpo (para cima na perna, para dentro no braço), até 14 de 16 pontos da borda ficarem dentro dele; no
+ * máximo 12 carreiras. Se não chega, fica o melhor encontrado (com 10 pontos dentro, ao menos) ou nada.
+ */
+export function carreirasParaEncostar(previa: Previa, abertas: ReadonlySet<string>, raiz: string, carreiraCm = 0.35): Map<string, number> {
+  const corpo = triangulosDaPrevia({ ...previa, pecas: previa.pecas.filter((p) => p.parteId === raiz), detalhes: [] }, 32);
+  const saida = new Map<string, number>();
+  for (const peca of previa.pecas) {
+    if (!abertas.has(peca.parteId) || peca.recorte || peca.parteId === raiz) continue;
+    const r = peca.perfil.at(-1)![0] * Math.max(...peca.escalaXZ);
+    let precisa = 0;
+    for (const inst of peca.instancias) {
+      if (inst.relevo) continue;
+      const k = carreirasDaCopia(peca.perfil, inst, r, corpo, carreiraCm).k;
+      precisa = Math.max(precisa, k);
+    }
+    if (precisa > 0) saida.set(peca.parteId, precisa);
+  }
+  return saida;
+}
+
+/**
+ * Boca da cópia (último centro medido) e a direção para dentro do corpo: o contrário da normal da superfície mais
+ * perto da boca (para cima na perna, que entra por baixo; para o centro no braço). Os anéis novos ficam paralelos
+ * à superfície e somem dentro dela; a direção do próprio fim da peça pode correr rente ao corpo (a perna do Patrick
+ * dobra para dentro no alto e passaria por baixo dele).
+ */
+export function bocaEDirecao(perfil: readonly [number, number][], inst: { origem: Vec3; eixo: Vec3; espinha?: Vec3[] }, corpo: readonly Tri[]): { boca: Vec3; t: Vec3 } {
+  const e = inst.espinha ?? [];
+  const boca: Vec3 = e.length ? e.at(-1)! : (inst.origem.map((x, i) => x + inst.eixo[i]! * perfil.at(-1)![1]) as Vec3);
+  let perto = corpo[0]![0], dist = Infinity;
+  for (const tri of corpo) {
+    for (const q of tri) {
+      const d = Math.hypot(...sub(q, boca));
+      if (d < dist) { dist = d; perto = q; }
+    }
+  }
+  const n = normalPerto(corpo, perto);
+  return { boca, t: [-n[0], -n[1], -n[2]] };
+}
+
+function carreirasDaCopia(perfil: readonly [number, number][], inst: { origem: Vec3; eixo: Vec3; espinha?: Vec3[] }, r: number, corpo: readonly Tri[], carreiraCm: number): { k: number } {
+  const { boca, t } = bocaEDirecao(perfil, inst, corpo);
+  const u = unit(cruz(Math.abs(t[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], t));
+  const v = cruz(t, u);
+  let melhor = { k: 0, n: -1 };
+  for (let k = 0; k <= 12; k++) {
+    const c = boca.map((x, i) => x + t[i]! * k * carreiraCm) as Vec3;
+    let n = 0;
+    for (let j = 0; j < 16; j++) {
+      const a = (2 * Math.PI * j) / 16;
+      if (dentro(c.map((x, i) => x + (u[i]! * Math.cos(a) + v[i]! * Math.sin(a)) * r) as Vec3, corpo)) n++;
+    }
+    if (n >= 14) return { k };
+    if (n > melhor.n) melhor = { k, n };
+  }
+  return { k: melhor.n >= 10 ? melhor.k : 0 };
+}
