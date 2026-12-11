@@ -741,6 +741,14 @@ function desenharCena(previa) {
         const giro = inst.giroGraus ?? peca.giroGraus;
         if (giro) malha.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(cima, (giro * Math.PI) / 180));
         malha.position.set(...inst.origem);
+        if (inst.relevo) {
+          // Aplique: disco plano colado no corpo (a geometria vai já no lugar, com cada vértice na superfície).
+          malha.updateMatrix();
+          malha.geometry = geometriaColada(geo, malha.matrix, inst.relevo, 0);
+          malha.position.set(0, 0, 0);
+          malha.quaternion.identity();
+          malha.scale.set(1, 1, 1);
+        }
         malha.userData.id = peca.parteId;
         grupo.add(malha);
         malha.updateMatrixWorld();
@@ -875,6 +883,60 @@ function formasDoDetalhe(d) {
   }
 }
 
+/** Leva um ponto (mundo) da peça plana até a superfície do destino (igual a colarNoRelevo em src/previa.ts). */
+function colarNoRelevo(p, r) {
+  const q = p.clone().sub(new THREE.Vector3(...r.origem));
+  const x = q.dot(new THREE.Vector3(...r.u)), y = q.dot(new THREE.Vector3(...r.v));
+  const L = r.lados - 1;
+  const fx = Math.min(L, Math.max(0, ((x + r.meio) / (2 * r.meio)) * L));
+  const fy = Math.min(L, Math.max(0, ((y + r.meio) / (2 * r.meio)) * L));
+  const i = Math.min(L - 1, Math.floor(fx)), j = Math.min(L - 1, Math.floor(fy));
+  const a = fx - i, b = fy - j;
+  const g = (ii, jj) => r.d[jj * r.lados + ii];
+  const dd = (1 - a) * (1 - b) * g(i, j) + a * (1 - b) * g(i + 1, j) + (1 - a) * b * g(i, j + 1) + a * b * g(i + 1, j + 1);
+  return p.addScaledVector(new THREE.Vector3(...r.n), -dd);
+}
+
+/**
+ * Geometria no mundo (matriz aplicada), com cada vértice colado na superfície pelo relevo. `aresta` > 0 subdivide
+ * antes os triângulos maiores que isso (forma extrudada tem poucos vértices e não curvaria).
+ */
+function geometriaColada(geo, matriz, relevo, aresta) {
+  let g = geo.clone().applyMatrix4(matriz);
+  if (aresta > 0) g = subdividir(g, aresta);
+  const pos = g.getAttribute('position');
+  const p = new THREE.Vector3();
+  for (let k = 0; k < pos.count; k++) {
+    colarNoRelevo(p.fromBufferAttribute(pos, k), relevo);
+    pos.setXYZ(k, p.x, p.y, p.z);
+  }
+  pos.needsUpdate = true;
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Divide em 4 os triângulos com alguma aresta maior que `aresta` (só posições), até nenhum passar. */
+function subdividir(geo, aresta) {
+  const fonte = (geo.index ? geo.toNonIndexed() : geo).getAttribute('position');
+  const saida = [];
+  const pilha = [];
+  for (let k = 0; k < fonte.count; k += 3) {
+    pilha.push([0, 1, 2].map((j) => new THREE.Vector3().fromBufferAttribute(fonte, k + j)));
+  }
+  while (pilha.length) {
+    const [a, b, c] = pilha.pop();
+    if (saida.length > 600000 || Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) <= aresta) {
+      saida.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+      continue;
+    }
+    const ab = a.clone().lerp(b, 0.5), bc = b.clone().lerp(c, 0.5), ca = c.clone().lerp(a, 0.5);
+    pilha.push([a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(saida, 3));
+  return g;
+}
+
 function desenharDetalhe3D(d, grupo) {
   const olho = d.material === 'olho-de-seguranca' && d.forma === 'circulo';
   // Olho de segurança: meia esfera brilhante; o resto: forma plana com a espessura do material.
@@ -905,6 +967,18 @@ function desenharDetalhe3D(d, grupo) {
       malha.position.set(x, y, z);
       malha.userData.id = d.id;
       peca.add(malha);
+    }
+    if (inst.relevo) {
+      // Colado na superfície: cada malha vai para o mundo, subdividida e curvada junto com o corpo.
+      peca.updateMatrixWorld(true);
+      for (const filho of [...peca.children]) {
+        filho.geometry = geometriaColada(filho.geometry, filho.matrixWorld, inst.relevo, 0.25);
+        filho.position.set(0, 0, 0);
+        filho.quaternion.identity();
+        filho.scale.set(1, 1, 1);
+      }
+      peca.position.set(0, 0, 0);
+      peca.quaternion.identity();
     }
     grupo.add(peca);
   }

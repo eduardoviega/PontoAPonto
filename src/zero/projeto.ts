@@ -8,10 +8,12 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gerarProjeto, type Projeto } from '../pipeline.ts';
 import { girarDoCima, triangulosDaPrevia } from '../piloto/silhueta.ts';
+import { colarNoRelevo } from '../previa.ts';
 import { salvarProjeto } from '../projetos.ts';
 import { validarAnalise } from '../schema-partes.ts';
 import type { AnalisePartes, Parte } from '../tipos.ts';
 import { modeloDoAmbiente, type ModeloIA } from '../ia/cliente.ts';
+import { ajustarPrevia } from './colar.ts';
 
 const PASTA = 'resultados/malhas';
 const CARREIRA_CM = 0.35;
@@ -133,7 +135,8 @@ export function previaEmObj(projeto: Projeto): string {
   let base = 1;
   for (const peca of projeto.previa.pecas) {
     const tris = triangulosDaPrevia({ ...projeto.previa, pecas: [peca], detalhes: [] }, 32);
-    linhas.push(`g ${peca.parteId} ${peca.cor}`);
+    // "colada": peça plana sobre o corpo (aplique); a folha a desenha por cima do corpo.
+    linhas.push(`g ${peca.parteId}${peca.instancias.some((i) => i.relevo) ? ' colada' : ''} ${peca.cor}`);
     for (const t of tris) for (const v of t) linhas.push(`v ${v[0].toFixed(4)} ${v[1].toFixed(4)} ${v[2].toFixed(4)}`);
     for (let i = 0; i < tris.length; i++) linhas.push(`f ${base + 3 * i} ${base + 3 * i + 1} ${base + 3 * i + 2}`);
     base += 3 * tris.length;
@@ -148,15 +151,21 @@ export function previaEmObj(projeto: Projeto): string {
       const ry = det.forma === 'circulo' || det.material === 'olho-de-seguranca' ? det.raio : (det.largura ?? det.raio) / 2;
       const c: Vec3 = [inst.origem[0] + n[0] * 0.05, inst.origem[1] + n[1] * 0.05, inst.origem[2] + n[2] * 0.05];
       linhas.push(`g detalhe ${det.cor}`);
-      linhas.push(`v ${c.map((x) => x.toFixed(4)).join(' ')}`);
-      const lados = 20;
-      for (let i = 0; i < lados; i++) {
-        const a = (2 * Math.PI * i) / lados;
-        const p = [0, 1, 2].map((j) => c[j]! + u[j]! * Math.cos(a) * rx + v[j]! * Math.sin(a) * ry);
-        linhas.push(`v ${p.map((x) => x.toFixed(4)).join(' ')}`);
+      // Disco em anéis (dá para curvar), colado na superfície pelo relevo.
+      const lados = 20, aneis = 4;
+      const no = (f: number, a: number): string => {
+        const p = [0, 1, 2].map((j) => c[j]! + (u[j]! * Math.cos(a) * rx + v[j]! * Math.sin(a) * ry) * f) as Vec3;
+        const q = inst.relevo ? colarNoRelevo(p, inst.relevo) : p;
+        return `v ${q.map((x) => x.toFixed(4)).join(' ')}`;
+      };
+      linhas.push(no(0, 0));
+      for (let r = 1; r <= aneis; r++) for (let i = 0; i < lados; i++) linhas.push(no(r / aneis, (2 * Math.PI * i) / lados));
+      const vi = (r: number, i: number): number => base + 1 + (r - 1) * lados + (i % lados);
+      for (let i = 0; i < lados; i++) linhas.push(`f ${base} ${vi(1, i)} ${vi(1, i + 1)}`);
+      for (let r = 1; r < aneis; r++) {
+        for (let i = 0; i < lados; i++) linhas.push(`f ${vi(r, i)} ${vi(r + 1, i)} ${vi(r + 1, i + 1)}`, `f ${vi(r, i)} ${vi(r + 1, i + 1)} ${vi(r, i + 1)}`);
       }
-      for (let i = 0; i < lados; i++) linhas.push(`f ${base} ${base + 1 + i} ${base + 1 + ((i + 1) % lados)}`);
-      base += lados + 1;
+      base += 1 + aneis * lados;
     }
   }
   return linhas.join('\n') + '\n';
@@ -174,6 +183,7 @@ export async function projetoDaMalha(boneco: string, ia?: ModeloIA): Promise<{ a
   // Com IA, a montagem (ordem de costura, posições) é reescrita em texto corrido; as peças são todas medidas, então
   // a IA não escreve nenhuma receita de peça.
   const projeto = await gerarProjeto(v.valor, { titulo: `${boneco} (medido na malha 3D)`, ...(ia ? { ia } : {}) });
+  ajustarPrevia(projeto.previa, c.pecas, new Map((v.valor.detalhes ?? []).map((d) => [d.id, d.posicao.presaEm ?? c.raiz])), c.raiz);
   return { analise: v.valor, projeto };
 }
 

@@ -633,14 +633,14 @@ def medir_peca(V, F, modo: str, centro_raiz: np.ndarray | None = None) -> dict:
         rel = Vo - origem
         ao_longo = rel @ eixo
         comp = float(max(ao_longo.max(), 1e-3))
-        Q = np.column_stack([rel @ w, ao_longo.max() - ao_longo])
-        try:
-            h = ConvexHull(Q)
-            contorno = Q[h.vertices]
+        # Contorno de verdade (silhueta dos triângulos no plano), não o convexo: as três penas do rabo do Red
+        # sumiam dentro do contorno convexo.
+        relv = V - origem
+        Qv = np.column_stack([relv @ w, ao_longo.max() - relv @ eixo])
+        contorno = silhueta_plana(Qv, F[~tampa] if tampa.any() else F)
+        if contorno is not None:
             plana = {"largura": [round(float(x), 4) for x in w],
                      "recorte": [round(float(x), 3) for x in contorno.reshape(-1)]}
-        except Exception:
-            pass
     return {
         **plana,
         "contagens": contagens, "comprimentosCm": comprimentos, "aberto": aberto, "achatada": modo == "achatada" or (achatada and aberto and not aplique),
@@ -649,6 +649,27 @@ def medir_peca(V, F, modo: str, centro_raiz: np.ndarray | None = None) -> dict:
         "comprimentoCm": round(comp, 2), "areaCm2": round(float(m.area), 2), "espinha": espinha,
         **({"secao": secao} if secao else {}),
     }
+
+
+def silhueta_plana(Q: np.ndarray, F: np.ndarray, px: float = 0.04) -> np.ndarray | None:
+    """Contorno externo (cm) da sombra dos triângulos F com vértices 2D Q: rasteriza, fecha frestas e simplifica."""
+    import cv2
+    if len(F) == 0:
+        return None
+    lo = Q.min(axis=0) - 0.2
+    tam = np.ceil((Q.max(axis=0) - lo) / px).astype(int) + 2
+    mascara = np.zeros((int(tam[1]), int(tam[0])), np.uint8)
+    pix = np.round((Q - lo) / px).astype(np.int32)
+    cv2.fillPoly(mascara, [t for t in pix[F]], 255)
+    mascara = cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    contornos, _ = cv2.findContours(mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not contornos:
+        return None
+    c = max(contornos, key=cv2.contourArea)
+    c = cv2.approxPolyDP(c, 0.03 / px, True).reshape(-1, 2).astype(float)
+    if len(c) < 3:
+        return None
+    return c * px + lo
 
 
 def medir_aplique(V: np.ndarray, F: np.ndarray, faces_corpo: np.ndarray, faces_aplique: np.ndarray) -> dict:

@@ -22,8 +22,10 @@ ANGULO = {"frente": 0, "lado+": 90, "costas": 180, "lado-": -90}
 LUZ = np.array([0.3, 0.5, 1.0]) / np.linalg.norm([0.3, 0.5, 1.0])
 
 
-def desenhar(V: np.ndarray, F: np.ndarray, cores: np.ndarray, ang: float, caixa: tuple) -> Image.Image:
-    """Projeção ortográfica com sombreamento simples (algoritmo do pintor: de trás para a frente)."""
+def desenhar(V: np.ndarray, F: np.ndarray, cores: np.ndarray, ang: float, caixa: tuple, vies: np.ndarray | None = None) -> Image.Image:
+    """Projeção ortográfica com sombreamento simples (algoritmo do pintor: de trás para a frente). `vies` (cm, por
+    face) adianta na ordem o que fica colado sobre outra peça (aplique, detalhe): pela profundidade média, o triângulo
+    grande do corpo embaixo ganharia e a peça fina sairia pintada aos pedaços."""
     v = V @ rot_y(-ang).T
     x0, x1, y0, y1 = caixa
     esc = (Q - 30) / max(x1 - x0, y1 - y0)
@@ -33,7 +35,7 @@ def desenhar(V: np.ndarray, F: np.ndarray, cores: np.ndarray, ang: float, caixa:
     n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
     n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
     luz = np.clip(np.abs(n @ LUZ), 0.25, 1.0)
-    ordem = np.argsort(t[:, :, 2].mean(axis=1))
+    ordem = np.argsort(t[:, :, 2].mean(axis=1) + (vies if vies is not None else 0))
     im = Image.new("RGB", (Q, Q), (245, 245, 245))
     d = ImageDraw.Draw(im)
     for i in ordem:
@@ -66,7 +68,7 @@ def main() -> None:
     V, F, rot, inst, ids = z["vertices"], z["faces"], z["rotulo"], z["instancia"], [str(x) for x in z["ids"]]
     cores_m = np.array([CORES[(k + 3 * i) % len(CORES)] for k, i in zip(rot, inst)])
     previa = ler_obj(PASTA / f"{boneco}.previa.obj")
-    Vp, Fp, Cp, base = [], [], [], 0
+    Vp, Fp, Cp, Bp, base = [], [], [], [], 0
     for g, m in previa.items():
         # Cor do fio (ou do detalhe) no nome do grupo: "corpo #c8a070".
         h = g.split()[-1].lstrip("#")
@@ -74,8 +76,9 @@ def main() -> None:
         Vp.append(m.vertices)
         Fp.append(m.faces + base)
         Cp += [cor] * len(m.faces)
+        Bp += [0.6 if g.startswith("detalhe") else 0.4 if " colada " in f" {g} " else 0.0] * len(m.faces)
         base += len(m.vertices)
-    Vp, Fp, Cp = np.vstack(Vp), np.vstack(Fp), np.array(Cp)
+    Vp, Fp, Cp, Bp = np.vstack(Vp), np.vstack(Fp), np.array(Cp), np.array(Bp)
     cx = caixa_de(np.vstack([V, Vp]))
     folha = Image.new("RGB", (Q * 4 + 140, Q * 3 + 40), "white")
     d = ImageDraw.Draw(folha)
@@ -89,7 +92,7 @@ def main() -> None:
         if foto:
             folha.paste(foto, (140 + j * Q, 40))
         folha.paste(desenhar(V, F, cores_m, ang, cx), (140 + j * Q, 40 + Q))
-        folha.paste(desenhar(Vp, Fp, Cp, ang, cx), (140 + j * Q, 40 + 2 * Q))
+        folha.paste(desenhar(Vp, Fp, Cp, ang, cx, Bp), (140 + j * Q, 40 + 2 * Q))
     for i, rotulo in enumerate(["foto", "malha 3D\n(uma cor\npor peça)", "receita\n(3D calculado,\ncores do fio)"]):
         d.multiline_text((10, 40 + i * Q + Q // 2 - 20), rotulo, fill="black", font=fonte)
     saida = PASTA / f"{boneco}.folha.png"

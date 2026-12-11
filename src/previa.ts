@@ -26,6 +26,37 @@ export interface InstanciaPrevia {
    * à espinha, com o raio da receita. Mostra a postura da peça cheia (curvada, inclinada) sem mudar as contagens.
    */
   espinha?: Vec3[];
+  /** Peça plana (aplique) colada na superfície do destino: cada vértice desce até ela (ver `colarNoRelevo`). */
+  relevo?: Relevo;
+}
+
+/**
+ * Superfície do destino sob o plano de uma peça plana: grade `lados`×`lados` (linha a linha, x = u, y = v) de meia
+ * largura `meio` em volta da origem; d = quanto a superfície está abaixo do plano, ao longo de −n (cm).
+ */
+export interface Relevo {
+  origem: Vec3;
+  u: Vec3;
+  v: Vec3;
+  n: Vec3;
+  meio: number;
+  lados: number;
+  d: number[];
+}
+
+/** Leva um ponto (mundo) da peça plana para a superfície: desce d(x, y), interpolado na grade do relevo. */
+export function colarNoRelevo(p: Vec3, r: Relevo): Vec3 {
+  const q: Vec3 = [p[0] - r.origem[0], p[1] - r.origem[1], p[2] - r.origem[2]];
+  const x = q[0] * r.u[0] + q[1] * r.u[1] + q[2] * r.u[2];
+  const y = q[0] * r.v[0] + q[1] * r.v[1] + q[2] * r.v[2];
+  const L = r.lados - 1;
+  const fx = Math.min(L, Math.max(0, ((x + r.meio) / (2 * r.meio)) * L));
+  const fy = Math.min(L, Math.max(0, ((y + r.meio) / (2 * r.meio)) * L));
+  const i = Math.min(L - 1, Math.floor(fx)), j = Math.min(L - 1, Math.floor(fy));
+  const a = fx - i, b = fy - j;
+  const g = (ii: number, jj: number): number => r.d[jj * r.lados + ii]!;
+  const d = (1 - a) * (1 - b) * g(i, j) + a * (1 - b) * g(i + 1, j) + (1 - a) * b * g(i, j + 1) + a * b * g(i + 1, j + 1);
+  return [p[0] - r.n[0] * d, p[1] - r.n[1] * d, p[2] - r.n[2] * d];
 }
 
 /** Trecho do perfil com uma cor: pontos `de` até `ate` (inclusive). */

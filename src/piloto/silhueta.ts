@@ -2,7 +2,7 @@
 // Reproduz o que o navegador faz (LatheGeometry, escala XZ, rotação do "cima" para o eixo, posição na origem),
 // mas só projeta os triângulos numa máscara: dá para medir no servidor, sem Chrome.
 
-import type { Previa, Vec3 } from '../previa.ts';
+import { colarNoRelevo, type Previa, type Vec3 } from '../previa.ts';
 import { type Mascara, type Ponto, espelhar, iou, mascaraVazia, normalizar, preencherTriangulo, triangular } from './mascara.ts';
 
 export type Vista = 'frente' | 'lado' | 'costas';
@@ -61,7 +61,8 @@ export function triangulosDaPrevia(previa: Previa, lados = 24): [Vec3, Vec3, Vec
         const lx = r * Math.sin(a) * sx, lz = r * Math.cos(a) * sz;
         // Giro em volta de y (igual ao Quaternion.setFromAxisAngle do three.js), depois o alinhamento do eixo.
         const [x, yy, z] = girar([lx * cg + lz * sg, y, -lx * sg + lz * cg]);
-        return [x + inst.origem[0], yy + inst.origem[1], z + inst.origem[2]];
+        const p: Vec3 = [x + inst.origem[0], yy + inst.origem[1], z + inst.origem[2]];
+        return inst.relevo ? colarNoRelevo(p, inst.relevo) : p;
       };
       for (let i = 0; i + 1 < peca.perfil.length; i++) {
         const [r0, y0] = peca.perfil[i]!;
