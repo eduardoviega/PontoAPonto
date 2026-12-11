@@ -10,3 +10,5 @@ fotos/*
 
 # Ambiente Python local (rembg)
 .venv/
+.venv-3d/
+ferramentas/

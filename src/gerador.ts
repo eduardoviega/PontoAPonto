@@ -351,6 +351,34 @@ function alturaEmpilhada(carreiras: readonly Carreira[], t: Tensao): number {
   return y;
 }
 
+/**
+ * Receita a partir dos pontos de cada carreira medidos na malha 3D: anel mágico de 6 e, a cada carreira, os
+ * aumentos ou diminuições até a contagem medida (no máximo dobra ou cai pela metade numa carreira, o limite do
+ * ponto baixo). Peça fechada termina diminuindo até fechar.
+ */
+export function gerarDeContagens(contagens: readonly number[], aberto: boolean): PecaGerada {
+  const b = new Construtor();
+  b.adicionar([{ op: 'anel', pontos: 6 }]);
+  for (let k = 1; k < contagens.length; k++) {
+    const alvo = Math.min(2 * b.total, Math.max(Math.ceil(b.total / 2), Math.max(6, Math.round(contagens[k]!))));
+    const mudanca = alvo - b.total;
+    const alternar = (b.ultima + 1) % 2 === 0;
+    if (mudanca > 0) b.adicionar(distribuir(b.total, mudanca, 'aum', alternar));
+    else if (mudanca < 0) b.adicionar(distribuir(b.total, -mudanca, 'dim', alternar));
+    else b.retas(1);
+  }
+  const notas: string[] = [];
+  if (aberto) notas.push(notaArremateAberto(b.total));
+  else {
+    b.fecharPorDiminuicao();
+    const maior = Math.max(...b.carreiras.map((c) => c.total));
+    const nota = notaEnchimento(b, b.carreiras.find((c) => c.total === maior)!.n);
+    if (nota) notas.push(nota);
+    notas.push(notaFechar(b.total));
+  }
+  return { carreiras: b.carreiras, notas, aberto };
+}
+
 export function gerarPerfil(dim: Dimensoes, opcoes: OpcoesGerador = {}): PecaGerada {
   const t = opcoes.tensao ?? TENSAO_PADRAO;
   const aberto = opcoes.aberto ?? ABERTO_PADRAO.perfil;
@@ -444,10 +472,10 @@ export function dimensoesDeCalculo(parte: Pick<Parte, 'dimensoesCm' | 'achatada'
 export const NOTA_ACHATADA = 'Peça achatada: não encha. Achate com a abertura reta e costure as duas camadas da borda juntas.';
 
 function montarReceita(parte: Parte, forma: Forma, origem: Receita['origem'], tensao: Tensao, notasExtras: string[] = []): Receita {
-  const peca = gerarForma(forma, dimensoesDeCalculo(parte), {
-    tensao,
-    ...(parte.achatada ? { aberto: true } : parte.aberto !== undefined ? { aberto: parte.aberto } : {}),
-  });
+  const aberto = parte.achatada ? true : parte.aberto;
+  const peca = parte.carreirasMedidas && parte.carreirasMedidas.length >= 2
+    ? gerarDeContagens(parte.carreirasMedidas, aberto ?? false)
+    : gerarForma(forma, dimensoesDeCalculo(parte), { tensao, ...(aberto !== undefined ? { aberto } : {}) });
   return {
     parteId: parte.id,
     nome: parte.nome,

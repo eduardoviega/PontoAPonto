@@ -1,0 +1,160 @@
+// Alternativa "do zero": monta o projeto (receitas, montagem, prévia) a partir das carreiras medidas na malha 3D.
+// Uso: node --experimental-strip-types src/zero/projeto.ts <boneco> [...]
+// Entrada: resultados/malhas/<boneco>.carreiras.json (malha.carreiras) e, para nomes, cores e detalhes,
+// resultados/visao/<boneco>.partes.json (leitura da IA). Saída: projeto salvo como "<boneco>-malha" (aparece na
+// interface) e resultados/malhas/<boneco>.previa.obj (o 3D da receita, para a conferência 3D × 3D).
+
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gerarProjeto, type Projeto } from '../pipeline.ts';
+import { triangulosDaPrevia } from '../piloto/silhueta.ts';
+import { salvarProjeto } from '../projetos.ts';
+import { validarAnalise } from '../schema-partes.ts';
+import type { AnalisePartes, Parte } from '../tipos.ts';
+
+const PASTA = 'resultados/malhas';
+const CARREIRA_CM = 0.35;
+
+type Vec3 = [number, number, number];
+
+export interface PecaMedida {
+  id: string;
+  instancia: number;
+  contagens: number[];
+  comprimentosCm: number[];
+  aberto: boolean;
+  achatada: boolean;
+  aplique?: boolean;
+  origem: Vec3;
+  eixo: Vec3;
+  comprimentoCm: number;
+  areaCm2: number;
+}
+
+export interface CarreirasDoBoneco {
+  boneco: string;
+  raiz: string;
+  pecas: PecaMedida[];
+}
+
+interface ParteSeg { id: string; nome: string; quantidade: number; presaEm: string }
+
+/** Até 10 diâmetros equivalentes (comprimento da carreira / π), espaçados ao longo da peça. */
+export function perfilResumido(comprimentos: readonly number[], fechada: boolean): number[] {
+  const n = comprimentos.length;
+  const k = Math.max(3, Math.min(fechada ? 9 : 10, n));
+  const lista = Array.from({ length: k }, (_, i) => {
+    const j = Math.round((i * (n - 1)) / (k - 1));
+    return Math.round((comprimentos[j]! / Math.PI) * 10) / 10;
+  });
+  return fechada ? [...lista, 0] : lista;
+}
+
+/** Cópia espelhada (x → −x) de um encaixe: a peça do outro lado, quando a malha só separou uma. */
+const espelhar = (e: { origem: Vec3; eixo: Vec3 }): { origem: Vec3; eixo: Vec3 } => ({
+  origem: [-e.origem[0], e.origem[1], e.origem[2]],
+  eixo: [-e.eixo[0], e.eixo[1], e.eixo[2]],
+});
+
+export function analiseDaMalha(c: CarreirasDoBoneco, segPartes: readonly ParteSeg[], leitura: AnalisePartes | undefined, alturaCm: number): AnalisePartes {
+  const partes: Parte[] = [];
+  for (const sp of segPartes) {
+    const pecas = c.pecas.filter((p) => p.id === sp.id).sort((a, b) => b.areaCm2 - a.areaCm2);
+    if (!pecas.length) continue;
+    const base = pecas[0]!;
+    const lida = leitura?.partes.find((p) => p.id === sp.id);
+    const raiz = sp.id === c.raiz;
+    const quantidade = Math.max(1, sp.quantidade || 1, pecas.length);
+    const encaixes = pecas.map((p) => ({ origem: p.origem, eixo: p.eixo }));
+    while (encaixes.length < quantidade) encaixes.push(espelhar(encaixes[0]!));
+    const fechada = !base.aberto;
+    if (base.aplique && lida) {
+      // Aplique: a malha só vê as partes dele que aparecem (a barriga do Red fica dividida pelo bico); vai como
+      // esfera rasa e aberta, que a prévia desenha como calota encostada no corpo, na posição da leitura.
+      const diametro = Math.round((Math.max(...base.comprimentosCm) / Math.PI) * 10) / 10;
+      partes.push({
+        id: sp.id, nome: lida.nome, tipo: 'primitiva', forma: 'esfera', cor: lida.cor, quantidade: 1,
+        dimensoesCm: { diametro, altura: Math.round((diametro / 5) * 10) / 10 },
+        posicao: lida.posicao, aberto: true, confianca: 1, carreirasMedidas: base.contagens,
+      } as Parte);
+      continue;
+    }
+    partes.push({
+      id: sp.id,
+      nome: lida?.nome ?? sp.nome,
+      tipo: 'primitiva',
+      forma: 'perfil',
+      cor: lida?.cor ?? 'bege',
+      quantidade,
+      dimensoesCm: { altura: Math.round(base.contagens.length * CARREIRA_CM * 10) / 10, perfil: perfilResumido(base.comprimentosCm, fechada) },
+      posicao: { presaEm: raiz ? null : sp.presaEm || c.raiz, local: lida?.posicao.local ?? (base.aplique ? 'aplicada na superfície' : 'medida na malha') },
+      aberto: base.aberto,
+      ...(base.achatada && base.aberto ? { achatada: true } : {}),
+      confianca: 1,
+      carreirasMedidas: base.contagens,
+      encaixes,
+    } as Parte);
+  }
+  return { versao: 1, alturaTotalCm: alturaCm, partes, ...(leitura?.detalhes ? { detalhes: leitura.detalhes } : {}) } as AnalisePartes;
+}
+
+/** O 3D da receita como OBJ (cm), para comparar com a malha. Um grupo por peça. */
+export function previaEmObj(projeto: Projeto): string {
+  const linhas: string[] = [];
+  let base = 1;
+  for (const peca of projeto.previa.pecas) {
+    const tris = triangulosDaPrevia({ ...projeto.previa, pecas: [peca], detalhes: [] }, 32);
+    linhas.push(`g ${peca.parteId} ${peca.cor}`);
+    for (const t of tris) for (const v of t) linhas.push(`v ${v[0].toFixed(4)} ${v[1].toFixed(4)} ${v[2].toFixed(4)}`);
+    for (let i = 0; i < tris.length; i++) linhas.push(`f ${base + 3 * i} ${base + 3 * i + 1} ${base + 3 * i + 2}`);
+    base += 3 * tris.length;
+  }
+  // Detalhes (olhos, boca, bordados): disco fino encostado na superfície, um grupo "detalhe <cor hex>" cada.
+  for (const det of projeto.previa.detalhes) {
+    for (const inst of det.instancias) {
+      const n = inst.eixo;
+      const u = inst.direita;
+      const v: Vec3 = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+      const rx = det.forma === 'circulo' || det.material === 'olho-de-seguranca' ? det.raio : det.comprimento / 2;
+      const ry = det.forma === 'circulo' || det.material === 'olho-de-seguranca' ? det.raio : (det.largura ?? det.raio) / 2;
+      const c: Vec3 = [inst.origem[0] + n[0] * 0.05, inst.origem[1] + n[1] * 0.05, inst.origem[2] + n[2] * 0.05];
+      linhas.push(`g detalhe ${det.cor}`);
+      linhas.push(`v ${c.map((x) => x.toFixed(4)).join(' ')}`);
+      const lados = 20;
+      for (let i = 0; i < lados; i++) {
+        const a = (2 * Math.PI * i) / lados;
+        const p = [0, 1, 2].map((j) => c[j]! + u[j]! * Math.cos(a) * rx + v[j]! * Math.sin(a) * ry);
+        linhas.push(`v ${p.map((x) => x.toFixed(4)).join(' ')}`);
+      }
+      for (let i = 0; i < lados; i++) linhas.push(`f ${base} ${base + 1 + i} ${base + 1 + ((i + 1) % lados)}`);
+      base += lados + 1;
+    }
+  }
+  return linhas.join('\n') + '\n';
+}
+
+export async function projetoDaMalha(boneco: string): Promise<{ analise: AnalisePartes; projeto: Projeto }> {
+  const c = JSON.parse(readFileSync(join(PASTA, `${boneco}.carreiras.json`), 'utf8')) as CarreirasDoBoneco;
+  const rot = JSON.parse(readFileSync(join(PASTA, `${boneco}.rotulos.json`), 'utf8')) as { partes: ParteSeg[] };
+  const leitura = JSON.parse(readFileSync(join('resultados/visao', `${boneco}.partes.json`), 'utf8')) as AnalisePartes;
+  const analise = analiseDaMalha(c, rot.partes, leitura, leitura.alturaTotalCm);
+  // Detalhes presos em peças que a malha não separou ficam de fora.
+  if (analise.detalhes) analise.detalhes = analise.detalhes.filter((d) => analise.partes.some((p) => p.id === d.posicao.presaEm));
+  const v = validarAnalise(analise);
+  if (!v.ok) throw new Error(`análise da malha inválida:\n${v.erros.join('\n')}`);
+  const projeto = await gerarProjeto(v.valor, { titulo: `${boneco} (medido na malha 3D)` });
+  return { analise: v.valor, projeto };
+}
+
+if (import.meta.main) {
+  mkdirSync(PASTA, { recursive: true });
+  for (const boneco of process.argv.slice(2)) {
+    const { analise, projeto } = await projetoDaMalha(boneco);
+    writeFileSync(join('resultados/visao', `${boneco}-malha.partes.json`), JSON.stringify(analise, null, 1));
+    salvarProjeto(`${boneco}-malha`, analise, projeto);
+    writeFileSync(join(PASTA, `${boneco}.previa.obj`), previaEmObj(projeto));
+    for (const r of projeto.receitas) {
+      console.log(`${boneco} ${r.parteId} ×${r.quantidade}: ${r.carreiras.length} carreiras, maior ${Math.max(...r.carreiras.map((x) => x.total))} pontos${r.aberto ? ', aberta' : ''}`);
+    }
+  }
+}

@@ -24,6 +24,7 @@
     "piloto": "node --experimental-strip-types --no-warnings src/piloto/comparar.ts",
     "recortar": ".venv/Scripts/python scripts/recortar.py",
     "sam": ".venv/Scripts/python scripts/sam.py",
+    "malha": "node --experimental-strip-types --no-warnings src/zero/executar.ts",
     "projetos": "node --experimental-strip-types --no-warnings src/projetos.ts"
   },
   "dependencies": {

@@ -105,6 +105,17 @@ interface ParteBase {
   achatada?: boolean;
   /** Contorno real da peça achatada, medido na foto (para o 3D e para a divisão em pontas). */
   recorte?: Recorte;
+  /**
+   * Pontos de cada carreira medidos na malha 3D (alternativa "do zero"): a carreira k tem `contagens[k]` pontos no
+   * fim. Quando existe, vale mais que as medidas: a receita segue estas contagens.
+   */
+  carreirasMedidas?: number[];
+  /**
+   * Onde cada cópia da peça fica, medido na malha (cm, eixo y para cima, frente em +z, centro da base do corpo na
+   * origem): o ponto do anel mágico e a direção em que a peça cresce. Quando existe, a prévia usa isto em vez de
+   * calcular pela posição descrita.
+   */
+  encaixes?: { origem: [number, number, number]; eixo: [number, number, number] }[];
   /** Trocas de cor ao longo da peça (a primeira faixa começa em 0). Sem faixas, a peça toda usa `cor`. */
   faixas?: FaixaCor[];
   /** Conferência do modelo de decisão, quando houve. */

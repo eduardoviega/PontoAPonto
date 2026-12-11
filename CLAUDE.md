@@ -88,6 +88,23 @@ Worktree separada (`../amigurumi-silhueta`), só com Pou, Red e Patrick. Fluxo n
 Prévia: enchimento sobe no mínimo 15% por carreira e o fechamento fica plano (sem ponta no topo).
 Reserva do Gemini: modelo com 503 passa para o próximo.
 
+## Alternativa E "do zero": malha 3D (branch `do-zero`, 10/12/2026)
+O piloto chegou no teto de "adivinhar o 3D pelo contorno 2D". Aqui a forma vem de uma malha 3D gerada das fotos e
+as carreiras são medidas sobre ela; a IA (Gemini) só dá nomes, cores, detalhes e montagem.
+1. `malha/gerar.py` (Python, `.venv-3d`, torch + CUDA): Hunyuan3D-2mv **localmente** (RTX 3060 Ti, ~6 GB) com as
+   fotos recortadas (frente, costas, lados). Pesos em `ferramentas/modelos/` (fora do git; ~5 GB + VAE). Licença
+   Tencent Hunyuan Community: não vale na União Europeia, Reino Unido e Coreia do Sul.
+2. `malha/avaliar.py`: silhueta da malha × máscaras das fotos (mesma nota do piloto); acha o giro e qual lado é qual.
+3. `src/zero/rotulos.ts` + `malha/pecas.py`: as peças marcadas nas fotos (segmentação + SAM do piloto) são projetadas
+   na malha (visibilidade por raio, voto ponderado, suavização); cópias repetidas viram instâncias.
+4. `malha/carreiras.py`: por peça, distância pela superfície a partir do anel mágico (método do calor, potpourri3d);
+   linha a cada 0,35 cm = carreira; comprimento × 3 = pontos. Corpo: anel no centro da base, furos tampados.
+   Peça presa: anel na ponta solta, aberta na borda; borda pequena = peça fechada (bola); remendo raso = aplique.
+5. `src/zero/projeto.ts`: `Parte.carreirasMedidas` (contagens) e `Parte.encaixes` (origem/eixo medidos) →
+   `gerarDeContagens` (gerador) e prévia na posição medida; salvo como `<boneco>-malha` (aparece na interface).
+6. `malha/conferir.py`: conferência 3D × 3D (prévia da receita × malha): distância média e % de pontos a < 0,5 cm.
+Tudo junto: `npm run malha <boneco>` (`src/zero/executar.ts`; gera a malha nas duas escolhas de lado e fica a melhor).
+
 ## Cronograma restante
 | Dia | Tarefa | Situação |
 |---|---|---|

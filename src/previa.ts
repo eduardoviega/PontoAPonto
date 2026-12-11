@@ -17,6 +17,8 @@ export interface InstanciaPrevia {
   origem: Vec3;
   /** Direção do eixo local +y (unitário). */
   eixo: Vec3;
+  /** Posição medida na malha 3D (alternativa "do zero"), não calculada pela descrição. */
+  medida?: true;
 }
 
 /** Trecho do perfil com uma cor: pontos `de` até `ate` (inclusive). */
@@ -256,6 +258,7 @@ function encaixe(
   raioPeca = 0,
 ): { superficie: Vec3; d: Vec3 } {
   const emPe = Math.abs(base.eixo[1]) > 0.9;
+  if (!emPe && base.medida) return encaixeMedido(pos, k, quantidade, destino, mDestino, base);
   if (pos.alturaRel !== undefined && emPe && !umPorDestino) {
     const sobe = base.eixo[1] > 0;
     const y = (sobe ? pos.alturaRel : 1 - pos.alturaRel) * mDestino.altura;
@@ -303,6 +306,34 @@ function encaixe(
   const alinh = Math.abs(ponto(d, base.eixo));
   const extensao = alinh * (mDestino.altura / 2) + (1 - alinh) * mDestino.raio;
   return { superficie: somar(centro, escalar(d, extensao)), d };
+}
+
+/**
+ * Destino com a posição medida na malha e inclinado (o globo ocular do Pou): a direção sai do centro da peça pelo
+ * ângulo (0° = frente, 90° = direita de quem olha) e pela altura (0,5 = no meio, 1 = em cima, 0 = embaixo), no
+ * referencial do mundo, e o ponto é onde essa direção sai do sólido da peça.
+ */
+function encaixeMedido(pos: Posicao, k: number, quantidade: number, destino: PecaPrevia, mDestino: Medida, base: InstanciaPrevia): { superficie: Vec3; d: Vec3 } {
+  const a = (anguloDaInstancia(pos.anguloGraus ?? direcaoEmGraus(pos.local), k, quantidade) * Math.PI) / 180;
+  const e = ((pos.alturaRel ?? 0.5) - 0.5) * Math.PI;
+  const d = unit([Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)]);
+  const centro = somar(base.origem, escalar(base.eixo, mDestino.altura / 2));
+  const dentro = (p: Vec3): boolean => {
+    const rel = somar(p, escalar(base.origem, -1));
+    const y = ponto(rel, base.eixo);
+    if (y < 0 || y > mDestino.altura) return false;
+    return norma(somar(rel, escalar(base.eixo, -y))) <= noPerfil(destino.perfil, y).r;
+  };
+  const passo = Math.max(mDestino.altura, mDestino.raio) / 200;
+  let t = 0;
+  while (t < 2 * Math.max(mDestino.altura, mDestino.raio) && dentro(somar(centro, escalar(d, t + passo)))) t += passo;
+  return { superficie: somar(centro, escalar(d, t)), d };
+}
+
+/** Ângulo aproximado de um local escrito ("frente", "lado direito"...), quando a posição não tem o número. */
+function direcaoEmGraus(local: string): number {
+  const { dir } = direcaoDoLocal(local);
+  return norma([dir[0], 0, dir[2]]) < 0.1 ? 0 : (Math.atan2(dir[0], dir[2]) * 180) / Math.PI;
 }
 
 const ESPESSURA: Record<MaterialDetalhe, number> = { 'olho-de-seguranca': 0, bordado: 0.04, feltro: 0.08, botao: 0.15 };
@@ -360,8 +391,16 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
     });
   }
 
+  // Posição medida na malha (alternativa "do zero"): vale como está.
+  const medidasNaMalha = new Set<string>();
+  for (const p of partes) {
+    const peca = pecas.get(p.id);
+    if (!peca || !p.encaixes?.length) continue;
+    for (const e of p.encaixes) peca.instancias.push({ origem: e.origem, eixo: e.eixo, medida: true });
+    medidasNaMalha.add(p.id);
+  }
   // Em largura a partir das peças principais, para o destino já estar posicionado.
-  const fila = partes.filter((p) => p.posicao.presaEm === null);
+  const fila = partes.filter((p) => p.posicao.presaEm === null && !medidasNaMalha.has(p.id));
   // Peça principal em pé, com a parte mais larga embaixo (é onde o boneco se apoia). A receita pode
   // começar pela base ou pela ponta (ex.: o corpo do Patrick começa na ponta da cabeça): vira se preciso.
   fila.forEach((p, i) => {
@@ -371,7 +410,7 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
     const larguraEmCima = parteLargaEmCima(peca.perfil);
     peca.instancias.push(larguraEmCima ? { origem: [i * 12, m.altura, 0], eixo: [0, -1, 0] } : { origem: [i * 12, 0, 0], eixo: [0, 1, 0] });
   });
-  const feitos = new Set(fila.map((p) => p.id));
+  const feitos = new Set([...fila.map((p) => p.id), ...medidasNaMalha]);
   let mudou = true;
   while (mudou) {
     mudou = false;

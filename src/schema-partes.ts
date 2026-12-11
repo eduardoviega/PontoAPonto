@@ -163,7 +163,7 @@ const ehMedida = (v: unknown): v is number => typeof v === 'number' && Number.is
 
 const CAMPOS_PARTE = new Set([
   'id', 'nome', 'tipo', 'forma', 'descricao', 'formaMaisProxima', 'cor', 'quantidade', 'aberto', 'dimensoesCm', 'posicao', 'confianca',
-  'achatada', 'faixas', 'conferencia', 'recorte',
+  'achatada', 'faixas', 'conferencia', 'recorte', 'carreirasMedidas', 'encaixes',
 ]);
 const CAMPOS_DETALHE = new Set(['id', 'nome', 'material', 'cor', 'quantidade', 'tamanhoCm', 'forma', 'larguraCm', 'rotacaoGraus', 'camadas', 'posicao']);
 const ehFracao = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
@@ -213,6 +213,11 @@ export function validarAnalise(dado: unknown): Resultado<AnalisePartes> {
     if (typeof p.confianca !== 'number' || p.confianca < 0 || p.confianca > 1) erros.push(`${r}: confianca deve estar entre 0 e 1.`);
     if (p.aberto !== undefined && typeof p.aberto !== 'boolean') erros.push(`${r}: aberto deve ser booleano.`);
     if (p.achatada !== undefined && typeof p.achatada !== 'boolean') erros.push(`${r}: achatada deve ser booleano.`);
+    if (p.carreirasMedidas !== undefined && (!Array.isArray(p.carreirasMedidas) || p.carreirasMedidas.length < 2 ||
+      p.carreirasMedidas.some((x) => !Number.isInteger(x) || x < 1 || x > 2000))) erros.push(`${r}: carreirasMedidas deve ser uma lista de contagens inteiras.`);
+    if (p.encaixes !== undefined && (!Array.isArray(p.encaixes) || p.encaixes.some((e) => !ehObjeto(e) ||
+      !Array.isArray(e.origem) || e.origem.length !== 3 || !Array.isArray(e.eixo) || e.eixo.length !== 3 ||
+      [...e.origem, ...e.eixo].some((x) => typeof x !== 'number' || !Number.isFinite(x))))) erros.push(`${r}: encaixes deve ter origem e eixo com 3 números cada.`);
     if (p.recorte !== undefined && (!ehObjeto(p.recorte) || !Array.isArray(p.recorte.pontos) || p.recorte.pontos.length < 6 ||
       p.recorte.pontos.some((x) => typeof x !== 'number' || !Number.isFinite(x)))) erros.push(`${r}: recorte.pontos deve ter ao menos 3 pontos (x, y).`);
     if (p.achatada === true && p.aberto === false) erros.push(`${r}: uma peça achatada termina aberta (as bordas são costuradas juntas).`);
