@@ -12,3 +12,4 @@ fotos/*
 .venv/
 .venv-3d/
 ferramentas/
+__pycache__/
