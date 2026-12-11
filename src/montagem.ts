@@ -8,6 +8,7 @@ import { estimarMedidas } from './medidas.ts';
 import type { ModeloIA, Uso } from './ia/cliente.ts';
 import { TEMPERATURA, usoZero } from './ia/cliente.ts';
 import { completarDetalhe, descreverFormato } from './detalhes.ts';
+import { ehAplique } from './previa.ts';
 
 /** Abertura maior que esta fração da circunferência máxima da parte de destino não assenta direito. */
 export const FRACAO_MAX_ABERTURA = 0.8;
@@ -81,7 +82,8 @@ export function planejarMontagem(partes: readonly Parte[], receitas: readonly Re
       aberto: r.aberto, ...(r.achatada ? { achatada: true } : {}), pontosBorda, bordaCm, ...(destinoCm !== undefined ? { destinoCm } : {}),
     });
 
-    if (destino && destinoCm !== undefined && r.aberto) {
+    // Aplique é costurado por cima pela borda: a borda não precisa caber numa circunferência do destino.
+    if (destino && destinoCm !== undefined && r.aberto && !ehAplique(p)) {
       const nomeDestino = parteDe.get(destino.parteId)?.nome ?? destino.parteId;
       if (bordaCm > destinoCm * FRACAO_MAX_ABERTURA) {
         problemas.push(

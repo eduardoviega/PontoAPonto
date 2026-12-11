@@ -103,6 +103,11 @@ interface ParteBase {
    * As medidas são da peça achatada: o "diâmetro" é a largura de lado a lado.
    */
   achatada?: boolean;
+  /**
+   * Aplique (barriga, mancha): disco aberto costurado por cima do destino pela borda; não é uma abertura encaixada
+   * (a montagem não compara a borda com a circunferência do destino). Só a alternativa "do zero" marca.
+   */
+  aplique?: boolean;
   /** Contorno real da peça achatada, medido na foto (para o 3D e para a divisão em pontas). */
   recorte?: Recorte;
   /**

@@ -129,7 +129,8 @@ async function servirArquivo(res: ServerResponse, caminho: string): Promise<void
   if (!arquivo.startsWith(WEB)) throw new ErroHTTP(404, 'Não encontrado.');
   try {
     const dados = await readFile(arquivo);
-    res.writeHead(200, { 'content-type': MIME[extname(arquivo)] ?? 'application/octet-stream' });
+    // no-cache: o navegador confere a cada carga (sem isso guardava o app.js antigo depois de uma mudança).
+    res.writeHead(200, { 'content-type': MIME[extname(arquivo)] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
     res.end(dados);
   } catch {
     throw new ErroHTTP(404, 'Não encontrado.');

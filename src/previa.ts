@@ -573,6 +573,7 @@ function recorteNaPeca(pontos: number[], perfil: [number, number][], aberto: boo
 
 /** Peça aberta e rasa (altura ≤ 1/4 da maior medida): costurada por cima do destino, como barriga ou mancha. */
 export function ehAplique(p: Parte): boolean {
+  if (p.aplique) return true;
   if (p.tipo !== 'primitiva' || !p.aberto || p.achatada) return false;
   const d = p.dimensoesCm;
   const maior = Math.max(d.diametro ?? 0, d.comprimento ?? 0, d.largura ?? 0);

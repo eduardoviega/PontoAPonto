@@ -62,13 +62,16 @@ export interface CarreirasDoBoneco {
 
 interface ParteSeg { id: string; nome: string; quantidade: number; presaEm: string }
 
-/** Até 10 diâmetros equivalentes (comprimento da carreira / π), espaçados ao longo da peça. */
-export function perfilResumido(comprimentos: readonly number[], fechada: boolean): number[] {
+/**
+ * Até 10 medidas espaçadas ao longo da peça: diâmetro equivalente (comprimento da carreira / π) ou, na peça achatada,
+ * a largura dela achatada (metade da volta), que é como o validador lê as medidas de peça achatada.
+ */
+export function perfilResumido(comprimentos: readonly number[], fechada: boolean, achatada = false): number[] {
   const n = comprimentos.length;
   const k = Math.max(3, Math.min(fechada ? 9 : 10, n));
   const lista = Array.from({ length: k }, (_, i) => {
     const j = Math.round((i * (n - 1)) / (k - 1));
-    return Math.round((comprimentos[j]! / Math.PI) * 10) / 10;
+    return Math.round((comprimentos[j]! / (achatada ? 2 : Math.PI)) * 10) / 10;
   });
   return fechada ? [...lista, 0] : lista;
 }
@@ -98,13 +101,18 @@ export function analiseDaMalha(c: CarreirasDoBoneco, segPartes: readonly ParteSe
     while (encaixes.length < quantidade) encaixes.push(espelhar(encaixes[0]!));
     const fechada = !base.aberto;
     if (base.aplique && lida) {
-      // Aplique: a malha só vê as partes dele que aparecem (a barriga do Red fica dividida pelo bico); vai como
-      // esfera rasa e aberta, que a prévia desenha como calota encostada no corpo, na posição da leitura.
-      const diametro = Math.round((Math.max(...base.comprimentosCm) / Math.PI) * 10) / 10;
+      // Aplique: disco aberto com as carreiras medidas sobre o corpo, costurado por cima (a prévia o cola no corpo).
+      // Altura = profundidade da calota: cada carreira anda 0,35 cm sobre a superfície, parte para fora (o raio
+      // cresce) e o resto para dentro; o validador mede o comprimento ao longo do perfil, que volta a dar as carreiras.
+      let fundo = 0;
+      base.comprimentosCm.forEach((L, k) => {
+        const dr = (L - (k ? base.comprimentosCm[k - 1]! : 0)) / (2 * Math.PI);
+        fundo += Math.sqrt(Math.max(0, CARREIRA_CM ** 2 - dr * dr));
+      });
       partes.push({
-        id: sp.id, nome: lida.nome, tipo: 'primitiva', forma: 'esfera', cor: lida.cor, quantidade: 1,
-        dimensoesCm: { diametro, altura: Math.round((diametro / 5) * 10) / 10 },
-        posicao: lida.posicao, aberto: true, confianca: 1, carreirasMedidas: base.contagens,
+        id: sp.id, nome: lida.nome, tipo: 'primitiva', forma: 'perfil', cor: lida.cor, quantidade: 1,
+        dimensoesCm: { altura: Math.max(0.5, Math.round(fundo * 10) / 10), perfil: perfilResumido(base.comprimentosCm, false) },
+        posicao: { ...lida.posicao, presaEm: sp.presaEm || c.raiz }, aberto: true, aplique: true, confianca: 1, carreirasMedidas: base.contagens,
       } as Parte);
       continue;
     }
@@ -115,7 +123,7 @@ export function analiseDaMalha(c: CarreirasDoBoneco, segPartes: readonly ParteSe
       forma: 'perfil',
       cor: lida?.cor ?? 'bege',
       quantidade,
-      dimensoesCm: { altura: Math.round(base.contagens.length * CARREIRA_CM * 10) / 10, perfil: perfilResumido(base.comprimentosCm, fechada) },
+      dimensoesCm: { altura: Math.round(base.contagens.length * CARREIRA_CM * 10) / 10, perfil: perfilResumido(base.comprimentosCm, fechada, base.achatada && base.aberto) },
       posicao: { presaEm: raiz ? null : sp.presaEm || c.raiz, local: lida?.posicao.local ?? (base.aplique ? 'aplicada na superfície' : 'medida na malha') },
       aberto: base.aberto,
       ...(base.achatada && base.aberto ? { achatada: true } : {}),
