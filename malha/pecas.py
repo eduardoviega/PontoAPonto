@@ -149,6 +149,120 @@ def afinar_raiz(m: trimesh.Trimesh, rot_f: np.ndarray, k_raiz: int, presas: list
     return rot
 
 
+def limpar_presas(m: trimesh.Trimesh, rot_f: np.ndarray, k_raiz: int, presas: list[int]) -> np.ndarray:
+    """Trechos grossos marcados como peça presa voltam para o corpo.
+
+    O contrário de `afinar_raiz`: a foto de lado vê o braço do Patrick de perfil, e a máscara dele cobre a lateral
+    do corpo atrás; o voto marca essa lateral como braço e a peça vira um leque enorme. A peça presa de verdade é
+    fina (o raio para dentro atravessa só o braço, ~2,5 cm); a lateral do corpo é grossa (o raio atravessa o corpo,
+    ~10 cm). Volta para o corpo a face mais grossa que 2,5× a espessura típica da peça (quartil de baixo) e que
+    0,6× a mediana do corpo. Peça que é saliência do corpo (olho do Pou) tem espessura parecida em toda parte e
+    não perde nada."""
+    if not presas:
+        return rot_f
+    todas = np.arange(len(m.faces))
+    esp = espessura(m, todas)
+    corpo = float(np.nanmedian(esp[rot_f == k_raiz]))
+    rot = rot_f.copy()
+    for k in presas:
+        sel = np.nonzero(rot_f == k)[0]
+        if len(sel) < 20:
+            continue
+        tipica = float(np.nanpercentile(esp[sel], 25))
+        limite = max(2.5 * tipica, 0.6 * corpo)
+        grossas = sel[np.nan_to_num(esp[sel], nan=0.0) > limite]
+        if not len(grossas):
+            continue
+        # Só os trechos grossos que encostam no corpo: uma ilha grossa no meio do braço (raio que escapou por uma
+        # fresta) fica no braço; tirá-la abriria um furo na peça.
+        g = set(grossas.tolist())
+        arestas = [(a, b) for a, b in m.face_adjacency if a in g and b in g]
+        for comp in trimesh.graph.connected_components(arestas, nodes=grossas, min_len=1):
+            cs = set(comp.tolist())
+            if any((a in cs and rot_f[b] == k_raiz) or (b in cs and rot_f[a] == k_raiz) for a, b in m.face_adjacency):
+                rot[comp] = k_raiz
+    return rot
+
+
+def absorver_ilhas(m: trimesh.Trimesh, rot_f: np.ndarray, k_raiz: int, fracao: float = 0.02) -> np.ndarray:
+    """Ilhas pequenas de corpo (menos de `fracao` da área do corpo) cercadas por outra peça passam para ela.
+
+    São ruído do voto (uma face do braço que uma foto marcou como corpo); deixadas como corpo, viram furos na peça,
+    e a tampa desses furos confunde a medida (a carreira "passa pela tampa" e a peça fecha cedo)."""
+    sel = np.nonzero(rot_f == k_raiz)[0]
+    if not len(sel):
+        return rot_f
+    s = set(sel.tolist())
+    arestas = [(a, b) for a, b in m.face_adjacency if a in s and b in s]
+    comps = sorted(trimesh.graph.connected_components(arestas, nodes=sel, min_len=1), key=len, reverse=True)
+    area_raiz = m.area_faces[sel].sum()
+    rot = rot_f.copy()
+    for comp in comps[1:]:
+        if m.area_faces[comp].sum() >= fracao * area_raiz:
+            continue
+        cs = set(comp.tolist())
+        toques = Counter(int(rot_f[b]) for a, b in m.face_adjacency if a in cs and b not in cs)
+        toques.update(int(rot_f[a]) for a, b in m.face_adjacency if b in cs and a not in cs)
+        if toques:
+            rot[comp] = toques.most_common(1)[0][0]
+    return rot
+
+
+def pedacos_do_corte(m: trimesh.Trimesh, y: float) -> list[float]:
+    """Perímetro de cada pedaço fechado do corte horizontal da malha na altura y (maior primeiro)."""
+    seg = trimesh.intersections.mesh_plane(m, [0, 1, 0], [0, y, 0])
+    if not len(seg):
+        return []
+    chaves = np.round(seg.reshape(-1, 3), 5)
+    _, idx = np.unique(chaves, axis=0, return_inverse=True)
+    idx = idx.reshape(-1, 2)
+    pai = list(range(int(idx.max()) + 1))
+
+    def raiz(a: int) -> int:
+        while pai[a] != a:
+            pai[a] = pai[pai[a]]
+            a = pai[a]
+        return a
+    for a, b in idx:
+        pai[raiz(int(a))] = raiz(int(b))
+    comp = np.linalg.norm(seg[:, 0] - seg[:, 1], axis=1)
+    soma = Counter()
+    for (a, _), c in zip(idx, comp):
+        soma[raiz(int(a))] += float(c)
+    return sorted(soma.values(), reverse=True)
+
+
+def separar_pernas(m: trimesh.Trimesh, rot_f: np.ndarray, k_raiz: int, presas: list[int]) -> np.ndarray:
+    """Abaixo da altura em que o boneco vira um pedaço só, as faces de corpo passam para a peça presa mais perto.
+
+    O short do Patrick esconde o alto das pernas nas fotos, e o rótulo de perna cobre só o pé (0,8 cm de 1,7): o
+    corpo começava dentro das pernas, com base em tigela, e as pernas saíam curtas e escondidas. O corte horizontal
+    mostra onde o corpo começa de verdade: até ali há dois pedaços parecidos (as pernas). Boneco sem pernas (Pou,
+    Red) é um pedaço só desde a base, e nada muda."""
+    if not presas:
+        return rot_f
+    y0, y1 = float(m.vertices[:, 1].min()), float(m.vertices[:, 1].max())
+    corte = None
+    for y in np.arange(y0 + 0.05, y0 + 0.3 * (y1 - y0), 0.1):
+        p = pedacos_do_corte(m, y)
+        if len(p) >= 2 and p[1] > 0.3 * p[0]:
+            corte = y
+        elif p:
+            break
+    if corte is None:
+        return rot_f
+    c = m.triangles_center
+    baixo = np.nonzero((rot_f == k_raiz) & (c[:, 1] < corte + 0.05))[0]
+    alvo = np.nonzero(np.isin(rot_f, presas) & (c[:, 1] < corte + 0.5))[0]
+    if not len(baixo) or not len(alvo):
+        return rot_f
+    rot = rot_f.copy()
+    from scipy.spatial import cKDTree
+    _, j = cKDTree(c[alvo]).query(c[baixo])
+    rot[baixo] = rot_f[alvo[j]]
+    return rot
+
+
 def vizinhos(m: trimesh.Trimesh) -> list[list[int]]:
     viz = [[] for _ in range(len(m.vertices))]
     for a, b in m.edges_unique:
@@ -205,7 +319,11 @@ def main() -> None:
     rot_f = np.array(rf)
     k_raiz = ids.index(raiz)
     construcao = {p["id"]: p.get("construcao", "volta") for p in partes}
-    rot_f = afinar_raiz(m, rot_f, k_raiz, [k for k, x in enumerate(ids) if x != raiz and construcao.get(x) != "aplique"])
+    presas = [k for k, x in enumerate(ids) if x != raiz and construcao.get(x) != "aplique"]
+    rot_f = afinar_raiz(m, rot_f, k_raiz, presas)
+    rot_f = limpar_presas(m, rot_f, k_raiz, presas)
+    rot_f = separar_pernas(m, rot_f, k_raiz, presas)
+    rot_f = absorver_ilhas(m, rot_f, k_raiz)
     # Instâncias: partes conectadas de cada peça; pedaços pequenos (< 15% da maior) voltam para a peça principal.
     inst = np.zeros(len(m.faces), dtype=int)
     adj = m.face_adjacency
@@ -232,6 +350,21 @@ def main() -> None:
                 rot_f[c] = k_raiz
             else:
                 inst[c] = n
+
+    # Os pedaços pequenos que voltaram para a peça principal viram ilhas soltas dela (no Mordecai, a cabeça tinha
+    # manchas nos pés e a receita da cabeça ia até o chão): passam para a peça em volta, na cópia do vizinho.
+    novo = absorver_ilhas(m, rot_f, k_raiz)
+    mudou = np.nonzero(novo != rot_f)[0]
+    if len(mudou):
+        viz_f = [[] for _ in range(len(m.faces))]
+        for a, b in m.face_adjacency:
+            viz_f[a].append(b)
+            viz_f[b].append(a)
+        ms = set(mudou.tolist())
+        for f in mudou:
+            iguais = [inst[g] for g in viz_f[f] if novo[g] == novo[f] and g not in ms]
+            inst[f] = Counter(iguais).most_common(1)[0][0] if iguais else 0
+        rot_f = novo
 
     # Em cm, de frente (+z), com o centro da base da peça principal na origem.
     v = m.vertices @ rot_y(r["giro"]).T

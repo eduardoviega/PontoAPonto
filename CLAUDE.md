@@ -110,6 +110,11 @@ medido por linhas de distância e por cortes horizontais, e fica o que casa melh
 Patrick: cortes); corpo achatado começa com corrente (oval, mudanças só nas pontas); peça chata (pena, rabo, braço
 triangular) vai achatada com contorno e giro medidos; aplique medido como disco sobre o corpo; a prévia põe cada
 carreira no centro medido (espinha), com o raio da receita. Conferência 3D × 3D: Pou 99%, Red 64%, Patrick 70%.
+Ajustes de 11/12 (Patrick 70% → 88%, Red 64% → 75%, Pou 99%): rótulos limpos pela geometria em `malha/pecas.py`
+(face grossa da peça presa encostada no corpo volta ao corpo; ilhas pequenas de corpo passam à peça em volta; abaixo
+da altura em que o corte horizontal vira um pedaço só, o corpo passa às pernas); membro aberto pela projeção (tampa
+> 40% da peça) é medido por fatias na malha sem suavizar e prolongado até encostar no corpo da receita; corpo por
+cortes mede só o tecido (sem as tampas); espinha suavizada; a interface desenha as peças pela espinha medida.
 Boneco novo de ponta a ponta: `npm run boneco <nome> [--altura 15]` (`src/zero/completo.ts`; fotos em
 `fotos/<nome>-1.jpg`…): visão (IA) → recorte (rembg) → segmentação (IA) → SAM → malha e receita → montagem (IA);
 3 chamadas de IA, etapas prontas são puladas. Na interface: "Gerar pela malha 3D" (`POST /api/malha`, progresso em

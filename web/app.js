@@ -718,6 +718,22 @@ function desenharCena(previa) {
       return { geo: new THREE.LatheGeometry(pontos, 40), mat: new THREE.MeshStandardMaterial({ color: sg.cor, map: tex, roughness: 0.95, side: THREE.DoubleSide }) };
     });
     for (const inst of peca.instancias) {
+      // Peça com espinha medida (alternativa "do zero"): anéis nos centros medidos, já no lugar; sem giro/rotação.
+      if (!placa && inst.espinha?.length) {
+        const giroE = ((inst.giroGraus ?? peca.giroGraus ?? 0) * Math.PI) / 180;
+        for (const sg of segmentos) {
+          const tex = textura.clone();
+          tex.needsUpdate = true;
+          tex.repeat.set(Math.max(6, Math.round(maxR * 2 * Math.PI * 3 / 2)), sg.ate - sg.de + 1);
+          const geo = geometriaNaEspinha(peca.perfil, inst, peca.escalaXZ, giroE, sg.de, sg.ate, 40);
+          const malha = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: sg.cor, map: tex, roughness: 0.95, side: THREE.DoubleSide }));
+          malha.userData.id = peca.parteId;
+          grupo.add(malha);
+          malha.updateMatrixWorld();
+          caixaLimites.expandByObject(malha);
+        }
+        continue;
+      }
       for (const { geo, mat } of partes) {
         const malha = new THREE.Mesh(geo, mat);
         if (!placa) malha.scale.set(peca.escalaXZ[0], 1, peca.escalaXZ[1]);
@@ -743,6 +759,62 @@ function desenharCena(previa) {
   camera.far = raio * 20;
   camera.updateProjectionMatrix();
   $('btn-mostrar-tudo').hidden = true;
+}
+
+/**
+ * Anéis da peça ao longo da espinha medida (igual a aneisNaEspinha em src/piloto/silhueta.ts): o anel da carreira i
+ * fica no centro medido (o anel mágico na origem), perpendicular à tangente da espinha, com o raio da receita; o
+ * referencial é transportado ao longo da espinha, sem torcer. Devolve só as carreiras de..ate (uma faixa de cor).
+ */
+function geometriaNaEspinha(perfil, inst, [sx, sz], giro, de, ate, lados) {
+  const V = (a) => new THREE.Vector3(...a);
+  const eixo = V(inst.eixo).normalize();
+  const centros = [V(inst.origem)];
+  for (let i = 1; i < perfil.length; i++) {
+    if (i - 1 < inst.espinha.length) centros.push(V(inst.espinha[i - 1]));
+    else {
+      const ult = centros.at(-1);
+      const ant = centros.length > 1 ? centros.at(-2) : ult.clone().sub(eixo);
+      const dir = ult.distanceTo(ant) > 1e-6 ? ult.clone().sub(ant).normalize() : eixo.clone();
+      centros.push(ult.clone().addScaledVector(dir, Math.max(0.02, perfil[i][1] - perfil[i - 1][1])));
+    }
+  }
+  const tang = centros.map((_, i) => {
+    const t = centros[Math.min(centros.length - 1, i + 1)].clone().sub(centros[Math.max(0, i - 1)]);
+    return t.length() > 1e-6 ? t.normalize() : eixo.clone();
+  });
+  // Referencial inicial: o x local da peça (com o giro), levado do "cima" para o eixo, como no torneado.
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), eixo);
+  let u = new THREE.Vector3(Math.cos(giro), 0, -Math.sin(giro)).applyQuaternion(q);
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i < centros.length; i++) {
+    const t = tang[i];
+    u.addScaledVector(t, -u.dot(t));
+    if (u.length() < 1e-6) u = Math.abs(t.x) < 0.9 ? new THREE.Vector3().crossVectors(t, new THREE.Vector3(1, 0, 0)) : new THREE.Vector3().crossVectors(t, new THREE.Vector3(0, 0, 1));
+    u.normalize();
+    if (i < de || i > ate) continue;
+    const v = new THREE.Vector3().crossVectors(u, t);
+    const r = Math.max(perfil[i][0], 0.001);
+    for (let k = 0; k <= lados; k++) {
+      const a = (2 * Math.PI * k) / lados;
+      const p = centros[i].clone().addScaledVector(u, r * Math.sin(a) * sx).addScaledVector(v, r * Math.cos(a) * sz);
+      pos.push(p.x, p.y, p.z);
+      uv.push(k / lados, (i - de) / Math.max(1, ate - de));
+    }
+  }
+  const n = ate - de + 1;
+  for (let i = 0; i + 1 < n; i++) {
+    for (let k = 0; k < lados; k++) {
+      const a = i * (lados + 1) + k, b = a + 1, c = a + lados + 1, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 // --- Detalhes: formas planas no plano da superfície (x = direita de quem olha, y = cima, z = para fora) ---
