@@ -110,6 +110,10 @@ medido por linhas de distância e por cortes horizontais, e fica o que casa melh
 Patrick: cortes); corpo achatado começa com corrente (oval, mudanças só nas pontas); peça chata (pena, rabo, braço
 triangular) vai achatada com contorno e giro medidos; aplique medido como disco sobre o corpo; a prévia põe cada
 carreira no centro medido (espinha), com o raio da receita. Conferência 3D × 3D: Pou 99%, Red 64%, Patrick 70%.
+Boneco novo de ponta a ponta: `npm run boneco <nome> [--altura 15]` (`src/zero/completo.ts`; fotos em
+`fotos/<nome>-1.jpg`…): visão (IA) → recorte (rembg) → segmentação (IA) → SAM → malha e receita → montagem (IA);
+3 chamadas de IA, etapas prontas são puladas. Na interface: "Gerar pela malha 3D" (`POST /api/malha`, progresso em
+`GET /api/malha/<nome>`; `src/zero/tarefas.ts`, uma tarefa por vez, processo separado). Python todo na `.venv-3d`.
 
 ## Cronograma restante
 | Dia | Tarefa | Situação |

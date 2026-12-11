@@ -110,6 +110,7 @@ function desenharMiniaturas() {
     `<li><img src="${f.url}" alt="Foto ${i + 1}"><span class="num">${i + 1}</span>` +
     `<button class="secundario" data-i="${i}" aria-label="Remover foto ${i + 1}">✕</button></li>`).join('');
   $('btn-analisar').disabled = !estado.iaDisponivel || estado.fotos.length === 0;
+  atualizarBotaoMalha();
   $('btn-analisar').textContent = estado.fotos.length > 1 ? `Analisar ${estado.fotos.length} fotos` : 'Analisar foto';
 }
 
@@ -152,6 +153,56 @@ $('btn-analisar').addEventListener('click', async () => {
     $('msg-foto').textContent = e.message;
   } finally {
     ocupado(b, false);
+  }
+});
+
+// Alternativa "do zero": as fotos viram malha 3D no servidor e as carreiras são medidas nela.
+function atualizarBotaoMalha() {
+  const nome = $('nome-malha').value.trim();
+  $('btn-malha').disabled = !estado.iaDisponivel || estado.fotos.length === 0 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(nome) || estado.malhaRodando;
+}
+$('nome-malha').addEventListener('input', atualizarBotaoMalha);
+
+function mostrarProgressoMalha(linhas) {
+  $('progresso-malha').innerHTML = linhas.map((l) => `<li>${esc(l)}</li>`).join('');
+}
+
+$('btn-malha').addEventListener('click', async () => {
+  const b = $('btn-malha');
+  const nome = $('nome-malha').value.trim();
+  estado.malhaRodando = true;
+  ocupado(b, true);
+  $('msg-foto').className = 'msg';
+  $('msg-foto').textContent = `Gerando "${nome}" pela malha 3D… acompanhe as etapas abaixo.`;
+  mostrarProgressoMalha(['Enviando as fotos…']);
+  try {
+    await api('/api/malha', {
+      nome, alturaTotalCm: Number($('altura').value),
+      imagens: estado.fotos.map(({ base64, tipo }) => ({ base64, tipo })),
+    });
+    let t;
+    do {
+      await new Promise((r) => setTimeout(r, 2000));
+      t = await api(`/api/malha/${encodeURIComponent(nome)}`);
+      mostrarProgressoMalha(t.linhas);
+    } while (t.estado === 'rodando');
+    if (t.estado === 'erro') throw new Error(t.erro || 'A geração pela malha falhou.');
+    const minutos = ((t.fim - t.inicio) / 60000).toFixed(1).replace('.', ',');
+    $('msg-foto').textContent = `Pronto em ${minutos} min. Abrindo a receita…`;
+    await carregarSalvos();
+    const s = await api(`/api/salvos/${encodeURIComponent(`${nome}-malha`)}`);
+    estado.nome = `${nome}-malha`;
+    estado.projeto = s.projeto;
+    estado.analise = s.analise;
+    estado.bruta = s.bruta;
+    mostrarResultado(s.projeto, s.fotos.map((f) => `/fotos/${f.split('/').map(encodeURIComponent).join('/')}`));
+  } catch (e) {
+    $('msg-foto').className = 'msg erro';
+    $('msg-foto').textContent = e.message;
+  } finally {
+    estado.malhaRodando = false;
+    ocupado(b, false);
+    atualizarBotaoMalha();
   }
 });
 

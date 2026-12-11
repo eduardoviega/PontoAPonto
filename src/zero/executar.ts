@@ -24,7 +24,14 @@ function rodar(cmd: string, args: string[], env: Record<string, string> = {}): s
 const ultimaLinhaJSON = (saida: string): Record<string, unknown> =>
   JSON.parse(saida.trim().split('\n').filter((l) => l.startsWith('{')).at(-1)!);
 
-export function executar(boneco: string, refazer: boolean): void {
+export interface OpcoesExecutar {
+  /** A receita final pede a montagem escrita pela IA (uma chamada). */
+  ia?: boolean;
+  avisar?: (msg: string) => void;
+}
+
+export function executar(boneco: string, refazer: boolean, op: OpcoesExecutar = {}): void {
+  const console = { log: (m: unknown) => (op.avisar ?? globalThis.console.log)(String(m)) };
   const glb = join(PASTA, `${boneco}.glb`);
   if (refazer || !existsSync(glb)) {
     const notas: number[] = [];
@@ -55,7 +62,7 @@ export function executar(boneco: string, refazer: boolean): void {
   const escolhido = notas.cortes! > notas.geodesica! ? 'cortes' : 'geodesica';
   console.log(`${boneco}: corpo por linhas ${Math.round(notas.geodesica! * 100)}%, por cortes ${Math.round(notas.cortes! * 100)}% → ${escolhido}`);
   console.log(rodar(PY, ['-m', 'malha.carreiras', boneco], { MALHA_CORPO: escolhido }).trim());
-  console.log(rodar(process.execPath, ['--experimental-strip-types', '--no-warnings', 'src/zero/projeto.ts', boneco]).trim());
+  console.log(rodar(process.execPath, ['--experimental-strip-types', '--no-warnings', 'src/zero/projeto.ts', boneco, ...(op.ia ? ['--ia'] : [])]).trim());
   const conf = ultimaLinhaJSON(rodar(PY, ['-m', 'malha.conferir', boneco]));
   console.log(`${boneco}: receita × malha ${Math.round(Number(conf.nota) * 100)}% dos pontos a menos de 0,5 cm`);
   const resumo = join(PASTA, 'resumo.json');

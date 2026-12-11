@@ -25,6 +25,7 @@
     "recortar": ".venv/Scripts/python scripts/recortar.py",
     "sam": ".venv/Scripts/python scripts/sam.py",
     "malha": "node --experimental-strip-types --no-warnings src/zero/executar.ts",
+    "boneco": "node --experimental-strip-types --no-warnings src/zero/completo.ts",
     "projetos": "node --experimental-strip-types --no-warnings src/projetos.ts"
   },
   "dependencies": {

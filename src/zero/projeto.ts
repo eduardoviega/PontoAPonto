@@ -11,6 +11,7 @@ import { girarDoCima, triangulosDaPrevia } from '../piloto/silhueta.ts';
 import { salvarProjeto } from '../projetos.ts';
 import { validarAnalise } from '../schema-partes.ts';
 import type { AnalisePartes, Parte } from '../tipos.ts';
+import { modeloDoAmbiente, type ModeloIA } from '../ia/cliente.ts';
 
 const PASTA = 'resultados/malhas';
 const CARREIRA_CM = 0.35;
@@ -161,7 +162,7 @@ export function previaEmObj(projeto: Projeto): string {
   return linhas.join('\n') + '\n';
 }
 
-export async function projetoDaMalha(boneco: string): Promise<{ analise: AnalisePartes; projeto: Projeto }> {
+export async function projetoDaMalha(boneco: string, ia?: ModeloIA): Promise<{ analise: AnalisePartes; projeto: Projeto }> {
   const c = JSON.parse(readFileSync(join(PASTA, `${boneco}.carreiras.json`), 'utf8')) as CarreirasDoBoneco;
   const rot = JSON.parse(readFileSync(join(PASTA, `${boneco}.rotulos.json`), 'utf8')) as { partes: ParteSeg[] };
   const leitura = JSON.parse(readFileSync(join('resultados/visao', `${boneco}.partes.json`), 'utf8')) as AnalisePartes;
@@ -170,14 +171,17 @@ export async function projetoDaMalha(boneco: string): Promise<{ analise: Analise
   if (analise.detalhes) analise.detalhes = analise.detalhes.filter((d) => analise.partes.some((p) => p.id === d.posicao.presaEm));
   const v = validarAnalise(analise);
   if (!v.ok) throw new Error(`análise da malha inválida:\n${v.erros.join('\n')}`);
-  const projeto = await gerarProjeto(v.valor, { titulo: `${boneco} (medido na malha 3D)` });
+  // Com IA, a montagem (ordem de costura, posições) é reescrita em texto corrido; as peças são todas medidas, então
+  // a IA não escreve nenhuma receita de peça.
+  const projeto = await gerarProjeto(v.valor, { titulo: `${boneco} (medido na malha 3D)`, ...(ia ? { ia } : {}) });
   return { analise: v.valor, projeto };
 }
 
 if (import.meta.main) {
   mkdirSync(PASTA, { recursive: true });
-  for (const boneco of process.argv.slice(2)) {
-    const { analise, projeto } = await projetoDaMalha(boneco);
+  const ia = process.argv.includes('--ia') ? await modeloDoAmbiente() : undefined;
+  for (const boneco of process.argv.slice(2).filter((a) => !a.startsWith('--'))) {
+    const { analise, projeto } = await projetoDaMalha(boneco, ia);
     writeFileSync(join('resultados/visao', `${boneco}-malha.partes.json`), JSON.stringify(analise, null, 1));
     salvarProjeto(`${boneco}-malha`, analise, projeto);
     writeFileSync(join(PASTA, `${boneco}.previa.obj`), previaEmObj(projeto));

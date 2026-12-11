@@ -56,6 +56,17 @@
             <button id="btn-exemplo" class="secundario">Usar o urso de exemplo</button>
           </div>
           <p class="msg" id="msg-foto" role="status"></p>
+          <details class="bloco-malha" id="bloco-malha">
+            <summary>Gerar pela malha 3D (mais fiel; alguns minutos)</summary>
+            <p class="dica">As fotos viram um modelo 3D neste computador e as carreiras são medidas nele. Use frente,
+              costas e os dois lados. São 3 consultas à IA (o que é cada peça, onde está em cada foto, a montagem).</p>
+            <label for="nome-malha">Nome do boneco (letras minúsculas, números e hífens)</label>
+            <input id="nome-malha" type="text" placeholder="ex.: gato-12cm" pattern="[a-z0-9]+(-[a-z0-9]+)*">
+            <div class="acoes">
+              <button id="btn-malha" class="primario" disabled>Gerar pela malha 3D</button>
+            </div>
+            <ol class="progresso-malha" id="progresso-malha" aria-live="polite"></ol>
+          </details>
         </div>
       </div>
     </section>

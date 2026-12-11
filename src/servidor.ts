@@ -28,6 +28,7 @@ import { ehPrincipal } from './principal.ts';
 import { ajustarAsFotos, segmentacaoSalva, semelhanca } from './piloto/servico.ts';
 import { PASTA_FOTOS, fotosDoBoneco, lerAnalise, lerProjetoSalvo, listarAnalises } from './projetos.ts';
 import { VISTAS_REVISAO, revisarPrevia, type VistaRevisao } from './ia/revisao.ts';
+import { ErroTarefa, iniciarTarefa, tarefaDe } from './zero/tarefas.ts';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = join(RAIZ, 'web');
@@ -203,6 +204,25 @@ export function criarServidor(ia: ModeloIA | undefined) {
         } catch (e) {
           throw new ErroHTTP(422, e instanceof Error ? e.message.split('\n')[0]! : 'Não foi possível comparar com as fotos.');
         }
+      }
+      // Alternativa "do zero": fotos novas → malha 3D → receita (roda em segundo plano; a tela acompanha).
+      if (req.method === 'POST' && url.pathname === '/api/malha') {
+        if (!ia) throw new ErroHTTP(503, 'A IA não está configurada no servidor (preencha GEMINI_API_KEY no .env e reinicie).');
+        const c = await lerJSON(req);
+        const imagens = lerImagens(c);
+        try {
+          const t = await iniciarTarefa(String(c.nome ?? '').trim().toLowerCase(), Number(c.alturaTotalCm), imagens);
+          return responder(res, 202, t);
+        } catch (e) {
+          if (e instanceof ErroTarefa) throw new ErroHTTP(e.status, e.message);
+          throw e;
+        }
+      }
+      const tarefa = req.method === 'GET' ? url.pathname.match(/^\/api\/malha\/([a-z0-9-]+)$/) : null;
+      if (tarefa) {
+        const t = tarefaDe(tarefa[1]!);
+        if (!t) throw new ErroHTTP(404, `Nenhuma malha em andamento para "${tarefa[1]}".`);
+        return responder(res, 200, t);
       }
       if (req.method === 'GET' && url.pathname === '/api/salvos') return responder(res, 200, listarSalvos());
       const salvo = req.method === 'GET' ? url.pathname.match(/^\/api\/salvos\/([a-z0-9-]+)(\/analise)?$/) : null;
