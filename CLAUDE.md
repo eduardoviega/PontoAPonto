@@ -104,6 +104,12 @@ as carreiras são medidas sobre ela; a IA (Gemini) só dá nomes, cores, detalhe
    `gerarDeContagens` (gerador) e prévia na posição medida; salvo como `<boneco>-malha` (aparece na interface).
 6. `malha/conferir.py`: conferência 3D × 3D (prévia da receita × malha): distância média e % de pontos a < 0,5 cm.
 Tudo junto: `npm run malha <boneco>` (`src/zero/executar.ts`; gera a malha nas duas escolhas de lado e fica a melhor).
+Refinos (11/12/2026): carreira = perímetro do fio esticado (contorno convexo); suavização só em malha áspera (pelo,
+degraus); tampa dos furos lisa (Δ²x = 0) e a peça fecha onde a volta passa mais pela tampa que pelo tecido; corpo
+medido por linhas de distância e por cortes horizontais, e fica o que casa melhor com a malha (Pou: linhas; Red e
+Patrick: cortes); corpo achatado começa com corrente (oval, mudanças só nas pontas); peça chata (pena, rabo, braço
+triangular) vai achatada com contorno e giro medidos; aplique medido como disco sobre o corpo; a prévia põe cada
+carreira no centro medido (espinha), com o raio da receita. Conferência 3D × 3D: Pou 99%, Red 64%, Patrick 70%.
 
 ## Cronograma restante
 | Dia | Tarefa | Situação |

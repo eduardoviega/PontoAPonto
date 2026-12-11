@@ -7,13 +7,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gerarProjeto, type Projeto } from '../pipeline.ts';
-import { triangulosDaPrevia } from '../piloto/silhueta.ts';
+import { girarDoCima, triangulosDaPrevia } from '../piloto/silhueta.ts';
 import { salvarProjeto } from '../projetos.ts';
 import { validarAnalise } from '../schema-partes.ts';
 import type { AnalisePartes, Parte } from '../tipos.ts';
 
 const PASTA = 'resultados/malhas';
 const CARREIRA_CM = 0.35;
+/** Em quais peças a prévia segue a espinha medida: "todas", "corpo" ou "nenhuma" (para comparar). */
+const ESPINHA = process.env.MALHA_ESPINHA ?? 'todas';
 
 type Vec3 = [number, number, number];
 
@@ -29,6 +31,24 @@ export interface PecaMedida {
   eixo: Vec3;
   comprimentoCm: number;
   areaCm2: number;
+  secao?: { larguraCm: number; profundidadeCm: number };
+  /** Peça chata: direção da largura (mundo) e contorno x1, y1, … (y a partir do encaixe). */
+  largura?: Vec3;
+  recorte?: number[];
+  /** Centro de cada carreira (mundo, cm). */
+  espinha?: Vec3[];
+}
+
+/**
+ * Giro (graus, em volta do eixo da peça) que leva o x local da prévia para a direção `w` medida na malha. O x local
+ * girado por g vira (cos g, 0, −sen g) antes de alinhar o eixo (girarDoCima).
+ */
+export function giroPara(eixo: Vec3, w: Vec3): number {
+  const girar = girarDoCima(eixo);
+  const x = girar([1, 0, 0]);
+  const z = girar([0, 0, 1]);
+  const pw = (v: Vec3): number => v[0] * w[0] + v[1] * w[1] + v[2] * w[2];
+  return Math.round((Math.atan2(-pw(z), pw(x)) * 180) / Math.PI * 10) / 10;
 }
 
 export interface CarreirasDoBoneco {
@@ -51,9 +71,11 @@ export function perfilResumido(comprimentos: readonly number[], fechada: boolean
 }
 
 /** Cópia espelhada (x → −x) de um encaixe: a peça do outro lado, quando a malha só separou uma. */
-const espelhar = (e: { origem: Vec3; eixo: Vec3 }): { origem: Vec3; eixo: Vec3 } => ({
+const espelhar = (e: { origem: Vec3; eixo: Vec3; giroGraus?: number; espinha?: Vec3[] }): { origem: Vec3; eixo: Vec3; giroGraus?: number; espinha?: Vec3[] } => ({
   origem: [-e.origem[0], e.origem[1], e.origem[2]],
   eixo: [-e.eixo[0], e.eixo[1], e.eixo[2]],
+  ...(e.giroGraus !== undefined ? { giroGraus: -e.giroGraus } : {}),
+  ...(e.espinha ? { espinha: e.espinha.map(([x, y, z]): Vec3 => [-x, y, z]) } : {}),
 });
 
 export function analiseDaMalha(c: CarreirasDoBoneco, segPartes: readonly ParteSeg[], leitura: AnalisePartes | undefined, alturaCm: number): AnalisePartes {
@@ -65,7 +87,11 @@ export function analiseDaMalha(c: CarreirasDoBoneco, segPartes: readonly ParteSe
     const lida = leitura?.partes.find((p) => p.id === sp.id);
     const raiz = sp.id === c.raiz;
     const quantidade = Math.max(1, sp.quantidade || 1, pecas.length);
-    const encaixes = pecas.map((p) => ({ origem: p.origem, eixo: p.eixo }));
+    const encaixes = pecas.map((p) => ({
+      origem: p.origem, eixo: p.eixo,
+      ...(p.largura ? { giroGraus: giroPara(p.eixo, p.largura) } : {}),
+      ...(p.espinha?.length && !(p.achatada && p.aberto) && (ESPINHA === 'todas' || (ESPINHA === 'corpo' && raiz)) ? { espinha: p.espinha } : {}),
+    }));
     while (encaixes.length < quantidade) encaixes.push(espelhar(encaixes[0]!));
     const fechada = !base.aberto;
     if (base.aplique && lida) {
@@ -90,9 +116,11 @@ export function analiseDaMalha(c: CarreirasDoBoneco, segPartes: readonly ParteSe
       posicao: { presaEm: raiz ? null : sp.presaEm || c.raiz, local: lida?.posicao.local ?? (base.aplique ? 'aplicada na superfície' : 'medida na malha') },
       aberto: base.aberto,
       ...(base.achatada && base.aberto ? { achatada: true } : {}),
+      ...(base.achatada && base.aberto && base.recorte && base.recorte.length >= 6 ? { recorte: { pontos: base.recorte } } : {}),
       confianca: 1,
       carreirasMedidas: base.contagens,
       encaixes,
+      ...(base.secao ? { secaoCm: { largura: base.secao.larguraCm, profundidade: base.secao.profundidadeCm } } : {}),
     } as Parte);
   }
   return { versao: 1, alturaTotalCm: alturaCm, partes, ...(leitura?.detalhes ? { detalhes: leitura.detalhes } : {}) } as AnalisePartes;

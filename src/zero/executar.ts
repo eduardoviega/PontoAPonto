@@ -15,8 +15,8 @@ import { join } from 'node:path';
 const PY = process.platform === 'win32' ? '.venv-3d/Scripts/python.exe' : '.venv-3d/bin/python';
 const PASTA = 'resultados/malhas';
 
-function rodar(cmd: string, args: string[]): string {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 2 ** 20 });
+function rodar(cmd: string, args: string[], env: Record<string, string> = {}): string {
+  const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 2 ** 20, env: { ...process.env, PYTHONIOENCODING: 'utf-8', ...env } });
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} falhou:\n${(r.stderr || r.stdout).split('\n').slice(-15).join('\n')}`);
   return r.stdout;
 }
@@ -43,13 +43,24 @@ export function executar(boneco: string, refazer: boolean): void {
   console.log(`${boneco}: malha × fotos ${Math.round(Number(av.media) * 100)}% (silhueta)`);
   rodar(process.execPath, ['--experimental-strip-types', '--no-warnings', 'src/zero/rotulos.ts', boneco]);
   console.log(rodar(PY, ['-m', 'malha.pecas', boneco]).trim().split('\n').at(-1));
-  console.log(rodar(PY, ['-m', 'malha.carreiras', boneco]).trim());
+  // Corpo medido das duas formas (carreiras horizontais e linhas de distância pela superfície); fica a receita
+  // cujo 3D casa melhor com a malha. Cortes ganham no Patrick (linhas tortas na virilha); linhas no Red e no Pou.
+  const medir = (corpo: string): Record<string, unknown> => {
+    rodar(PY, ['-m', 'malha.carreiras', boneco], { MALHA_CORPO: corpo });
+    rodar(process.execPath, ['--experimental-strip-types', '--no-warnings', 'src/zero/projeto.ts', boneco]);
+    return ultimaLinhaJSON(rodar(PY, ['-m', 'malha.conferir', boneco]));
+  };
+  const notas: Record<string, number> = {};
+  for (const corpo of ['geodesica', 'cortes']) notas[corpo] = Number(medir(corpo).nota);
+  const escolhido = notas.cortes! > notas.geodesica! ? 'cortes' : 'geodesica';
+  console.log(`${boneco}: corpo por linhas ${Math.round(notas.geodesica! * 100)}%, por cortes ${Math.round(notas.cortes! * 100)}% → ${escolhido}`);
+  console.log(rodar(PY, ['-m', 'malha.carreiras', boneco], { MALHA_CORPO: escolhido }).trim());
   console.log(rodar(process.execPath, ['--experimental-strip-types', '--no-warnings', 'src/zero/projeto.ts', boneco]).trim());
   const conf = ultimaLinhaJSON(rodar(PY, ['-m', 'malha.conferir', boneco]));
   console.log(`${boneco}: receita × malha ${Math.round(Number(conf.nota) * 100)}% dos pontos a menos de 0,5 cm`);
   const resumo = join(PASTA, 'resumo.json');
   const todos = existsSync(resumo) ? JSON.parse(readFileSync(resumo, 'utf8')) : {};
-  todos[boneco] = { silhueta: av.media, porFoto: av.porFoto, conferencia: conf };
+  todos[boneco] = { silhueta: av.media, porFoto: av.porFoto, corpo: escolhido, conferencia: conf };
   writeFileSync(resumo, JSON.stringify(todos, null, 1));
 }
 

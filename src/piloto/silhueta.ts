@@ -8,7 +8,7 @@ import { type Mascara, type Ponto, espelhar, iou, mascaraVazia, normalizar, pree
 export type Vista = 'frente' | 'lado' | 'costas';
 
 /** Rotação mínima que leva (0,1,0) até `e` (igual ao setFromUnitVectors do three.js). */
-function girarDoCima(e: Vec3): (v: Vec3) => Vec3 {
+export function girarDoCima(e: Vec3): (v: Vec3) => Vec3 {
   const [ex, ey, ez] = e;
   const n = Math.hypot(ex, ey, ez) || 1;
   const d: Vec3 = [ex / n, ey / n, ez / n];
@@ -32,8 +32,8 @@ export function triangulosDaPrevia(previa: Previa, lados = 24): [Vec3, Vec3, Vec
   const tris: [Vec3, Vec3, Vec3][] = [];
   for (const peca of previa.pecas) {
     const [sx, sz] = peca.escalaXZ;
-    const g = ((peca.giroGraus ?? 0) * Math.PI) / 180, cg = Math.cos(g), sg = Math.sin(g);
     for (const inst of peca.instancias) {
+      const g = ((inst.giroGraus ?? peca.giroGraus ?? 0) * Math.PI) / 180, cg = Math.cos(g), sg = Math.sin(g);
       const girar = girarDoCima(inst.eixo);
       if (peca.recorte) {
         // Placa com o contorno medido: frente, verso e laterais.
@@ -52,6 +52,10 @@ export function triangulosDaPrevia(previa: Previa, lados = 24): [Vec3, Vec3, Vec
         });
         continue;
       }
+      if (inst.espinha?.length) {
+        tris.push(...aneisNaEspinha(peca.perfil, inst.origem, inst.eixo, inst.espinha, sx, sz, g, lados));
+        continue;
+      }
       const mundo = (r: number, y: number, k: number): Vec3 => {
         const a = (2 * Math.PI * k) / lados;
         const lx = r * Math.sin(a) * sx, lz = r * Math.cos(a) * sz;
@@ -67,6 +71,61 @@ export function triangulosDaPrevia(previa: Previa, lados = 24): [Vec3, Vec3, Vec
           tris.push([a, b, c], [b, d, c]);
         }
       }
+    }
+  }
+  return tris;
+}
+
+/**
+ * Peça com espinha medida: o anel da carreira i fica no centro medido (i ≥ 1; o anel mágico na origem), perpendicular
+ * à tangente da espinha, com o raio do perfil da receita. Carreiras além das medidas seguem a última direção, com o
+ * passo do perfil. O referencial é transportado ao longo da espinha (sem torcer).
+ */
+export function aneisNaEspinha(
+  perfil: readonly [number, number][], origem: Vec3, eixo: Vec3, espinha: readonly Vec3[], sx: number, sz: number, giro: number, lados: number,
+): [Vec3, Vec3, Vec3][] {
+  const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const soma = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]];
+  const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const unit = (a: Vec3): Vec3 => { const n = Math.hypot(...a) || 1; return [a[0] / n, a[1] / n, a[2] / n]; };
+  const cruz = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const centros: Vec3[] = [origem];
+  for (let i = 1; i < perfil.length; i++) {
+    if (i - 1 < espinha.length) centros.push(espinha[i - 1]!);
+    else {
+      const ult = centros.at(-1)!;
+      const ant = centros.length > 1 ? centros.at(-2)! : soma(ult, eixo, -1);
+      const dir = Math.hypot(...sub(ult, ant)) > 1e-6 ? unit(sub(ult, ant)) : unit(eixo);
+      centros.push(soma(ult, dir, Math.max(0.02, perfil[i]![1] - perfil[i - 1]![1])));
+    }
+  }
+  const tang = centros.map((_, i) => {
+    const a = centros[Math.max(0, i - 1)]!, b = centros[Math.min(centros.length - 1, i + 1)]!;
+    const t = sub(b, a);
+    return Math.hypot(...t) > 1e-6 ? unit(t) : unit(eixo);
+  });
+  // Referencial inicial: o x local da peça (com o giro), transportado ao longo da espinha.
+  let u = girarDoCima(eixo)([Math.cos(giro), 0, -Math.sin(giro)]);
+  const aneis: Vec3[][] = [];
+  for (let i = 0; i < centros.length; i++) {
+    const t = tang[i]!;
+    u = sub(u, [t[0] * dot(u, t), t[1] * dot(u, t), t[2] * dot(u, t)]);
+    if (Math.hypot(...u) < 1e-6) u = Math.abs(t[0]) < 0.9 ? unit(cruz(t, [1, 0, 0])) : unit(cruz(t, [0, 0, 1]));
+    u = unit(u);
+    const v = cruz(u, t);
+    const r = perfil[i]![0];
+    const anel: Vec3[] = [];
+    for (let k = 0; k <= lados; k++) {
+      const a = (2 * Math.PI * k) / lados;
+      anel.push(soma(soma(centros[i]!, u, r * Math.sin(a) * sx), v, r * Math.cos(a) * sz));
+    }
+    aneis.push(anel);
+  }
+  const tris: [Vec3, Vec3, Vec3][] = [];
+  for (let i = 0; i + 1 < aneis.length; i++) {
+    for (let k = 0; k < lados; k++) {
+      const a = aneis[i]![k]!, b = aneis[i]![k + 1]!, c = aneis[i + 1]![k]!, d = aneis[i + 1]![k + 1]!;
+      tris.push([a, b, c], [b, d, c]);
     }
   }
   return tris;

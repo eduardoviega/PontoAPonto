@@ -19,6 +19,13 @@ export interface InstanciaPrevia {
   eixo: Vec3;
   /** Posição medida na malha 3D (alternativa "do zero"), não calculada pela descrição. */
   medida?: true;
+  /** Giro desta cópia em volta do próprio eixo (vale mais que o giro da peça): peça chata medida na malha. */
+  giroGraus?: number;
+  /**
+   * Centro de cada carreira medido na malha (carreira 1, 2, …): o anel da carreira fica nesse ponto, perpendicular
+   * à espinha, com o raio da receita. Mostra a postura da peça cheia (curvada, inclinada) sem mudar as contagens.
+   */
+  espinha?: Vec3[];
 }
 
 /** Trecho do perfil com uma cor: pontos `de` até `ate` (inclusive). */
@@ -383,6 +390,14 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
     }
     // Peça achatada: as duas camadas encostam e a largura vira meia volta (π·r = 2r · π/2), fina no eixo local z.
     if (r.achatada || p.achatada) escalaXZ = [Math.PI / 2, 0.25];
+    // Corpo oval medido na malha: achata na proporção da seção (x = largura, z = profundidade).
+    if (p.secaoCm && p.carreirasMedidas && !p.achatada) {
+      const { largura: l, profundidade: q } = p.secaoCm;
+      if (Math.max(l, q) >= 1.25 * Math.min(l, q)) {
+        const k = Math.sqrt(l / q);
+        escalaXZ = [k, 1 / k];
+      }
+    }
     const recorte = p.achatada && p.recorte && p.recorte.pontos.length >= 6 ? recorteNaPeca(p.recorte.pontos, perfil, !!r.aberto) : undefined;
     pecas.set(p.id, {
       ...(recorte ?? {}),
@@ -396,7 +411,13 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
   for (const p of partes) {
     const peca = pecas.get(p.id);
     if (!peca || !p.encaixes?.length) continue;
-    for (const e of p.encaixes) peca.instancias.push({ origem: e.origem, eixo: e.eixo, medida: true });
+    for (const e of p.encaixes) {
+      peca.instancias.push({
+        origem: e.origem, eixo: e.eixo, medida: true,
+        ...(e.giroGraus !== undefined ? { giroGraus: e.giroGraus } : {}),
+        ...(e.espinha?.length ? { espinha: e.espinha } : {}),
+      });
+    }
     medidasNaMalha.add(p.id);
   }
   // Em largura a partir das peças principais, para o destino já estar posicionado.

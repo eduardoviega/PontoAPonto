@@ -71,3 +71,42 @@ test('analiseDaMalha: válida, com encaixes espelhados para a cópia que faltou'
   assert.deepEqual(pb.instancias.map((i) => i.origem), [[3, 2, 0], [-3, 2, 0]]);
   assert.deepEqual(previa.pecas.find((p) => p.parteId === 'corpo')!.instancias, [{ origem: [0, 0, 0], eixo: [0, 1, 0], medida: true }]);
 });
+
+test('corpo achatado: receita começa com corrente e mantém os lados retos (mudanças só nas pontas)', () => {
+  const parte = {
+    id: 'corpo', nome: 'Corpo', tipo: 'primitiva', forma: 'perfil', cor: 'rosa', quantidade: 1,
+    dimensoesCm: { altura: 3, perfil: [6, 8, 8, 0] },
+    posicao: { presaEm: null, local: 'base' }, aberto: false, confianca: 1,
+    carreirasMedidas: [7, 14, 20, 28, 36, 40, 40, 34, 28],
+    secaoCm: { largura: 8, profundidade: 5 },
+  } as Parte;
+  const r = gerarParte(parte);
+  assert.equal(r.carreiras[0]!.ops[0]!.op, 'correntes');
+  assert.deepEqual(validarConsistencia(r.carreiras), []);
+  const s = 9; // (8 − 5) × 3
+  assert.equal(r.carreiras[1]!.total, 2 * s + 6);
+  // Uma volta de aumento do oval tem os dois lados retos de s pb sem aumento.
+  const volta = r.carreiras.find((c) => c.total === 36)!;
+  assert.equal(volta.ops.filter((o) => o.op === 'pb' && 'n' in o && o.n === s).length >= 2, true);
+  assert.equal(Math.max(...r.carreiras.map((c) => c.total)), 40);
+});
+
+test('giroPara: o x local da placa, girado e alinhado ao eixo, aponta para a largura medida', async () => {
+  const { giroPara } = await import('../src/zero/projeto.ts');
+  const { girarDoCima } = await import('../src/piloto/silhueta.ts');
+  const casos: [[number, number, number], [number, number, number]][] = [
+    [[0, 1, 0], [1, 0, 0]], [[0, 1, 0], [0, 0, 1]], [[1, 0, 0], [0, 0, -1]], [[0, -0.6, 0.8], [1, 0, 0]], [[0.3, 0.9, 0.3], [0.7071, 0, -0.7071]],
+  ];
+  for (const [eixo, wBruto] of casos) {
+    const n = Math.hypot(...eixo);
+    const e = eixo.map((x) => x / n) as [number, number, number];
+    // w perpendicular ao eixo.
+    const dot = wBruto[0] * e[0] + wBruto[1] * e[1] + wBruto[2] * e[2];
+    const wp = wBruto.map((x, i) => x - dot * e[i]!) as [number, number, number];
+    const wn = Math.hypot(...wp);
+    const w = wp.map((x) => x / wn) as [number, number, number];
+    const g = (giroPara(e, w) * Math.PI) / 180;
+    const v = girarDoCima(e)([Math.cos(g), 0, -Math.sin(g)]);
+    assert.ok(v[0] * w[0] + v[1] * w[1] + v[2] * w[2] > 0.99, `eixo ${eixo} w ${wBruto}: ${v}`);
+  }
+});

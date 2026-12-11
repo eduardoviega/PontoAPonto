@@ -33,6 +33,8 @@ ASPERO_GRAUS = 6.0
 SUAVIZAR = 30
 # Tampa dos furos: "curva" (Δ²x = 0, continua a curvatura), "membrana" (Δx = 0, quase plana) ou "reta".
 TAMPA = os.environ.get("MALHA_TAMPA", "curva")
+# Corpo: "cortes" (carreiras horizontais, como o corpo é feito de baixo para cima) ou "geodesica".
+CORPO = os.environ.get("MALHA_CORPO", "cortes")
 ESTICAR = os.environ.get("MALHA_ESTICAR", "1") == "1"
 
 
@@ -74,6 +76,24 @@ def comprimento_da_linha(V: np.ndarray, F: np.ndarray, d: np.ndarray, nivel: flo
     perimetro = float(np.linalg.norm(np.roll(casca, -1, axis=0) - casca, axis=1).sum())
     # Linha que não dá a volta (borda de peça aberta, pedaço solto): o contorno convexo dobraria o comprimento.
     return min(total, perimetro)
+
+
+def pontos_da_linha(V: np.ndarray, F: np.ndarray, d: np.ndarray, nivel: float) -> np.ndarray:
+    """Pontos onde a linha d = nivel cruza as arestas da malha."""
+    pts = []
+    for (i, j) in ((0, 1), (1, 2), (2, 0)):
+        di, dj = d[F[:, i]], d[F[:, j]]
+        cruza = (di - nivel) * (dj - nivel) < 0
+        t = (nivel - di[cruza]) / (dj[cruza] - di[cruza])
+        pts.append(V[F[cruza, i]] + (V[F[cruza, j]] - V[F[cruza, i]]) * t[:, None])
+    return np.vstack(pts) if pts else np.zeros((0, 3))
+
+
+def centro_da_linha(V: np.ndarray, F: np.ndarray, d: np.ndarray, nivel: float) -> list[float]:
+    """Centro da linha d = nivel (a "espinha" da peça passa por ele)."""
+    P = pontos_da_linha(V, F, d, nivel)
+    c = P.mean(axis=0) if len(P) else np.zeros(3)
+    return [round(float(x), 3) for x in c]
 
 
 def fracao_na_tampa(V: np.ndarray, F: np.ndarray, d: np.ndarray, nivel: float, tampa: np.ndarray) -> float:
@@ -206,6 +226,89 @@ def tampar(V: np.ndarray, F: np.ndarray, aneis: int = 6) -> tuple[np.ndarray, np
     return V, F
 
 
+def perimetro_esticado(P: np.ndarray) -> float:
+    if len(P) < 4:
+        return 0.0
+    try:
+        h = ConvexHull(P)
+    except Exception:
+        return 0.0
+    c = P[h.vertices]
+    return float(np.linalg.norm(np.roll(c, -1, axis=0) - c, axis=1).sum())
+
+
+def medir_corpo_por_cortes(V: np.ndarray, F: np.ndarray, tampa: np.ndarray) -> dict:
+    """Corpo em pé, feito de baixo para cima: carreiras horizontais. Contorno esticado de cortes a cada 0,05 cm;
+    perfil (raio equivalente × altura) com a base e o topo planos; uma carreira a cada 0,35 cm ao longo do perfil.
+    Fecha antes do topo quando, dali para cima, há mais tampa que tecido (olhos do Pou em cima do corpo)."""
+    m = trimesh.Trimesh(V, F, process=False)
+    y0, y1 = float(V[:, 1].min()), float(V[:, 1].max())
+    alturas = np.arange(y0 + 0.02, y1 - 0.02, 0.05)
+    linhas, para_3d, faces = trimesh.intersections.mesh_multiplane(m, [0, y0, 0], [0, 1, 0], alturas - y0)
+    area = m.area_faces
+    raio, frac_tampa, resto_tampa, secoes, centros = [], [], [], [], []
+    acima_t = np.array([float(area[(V[F].min(axis=1)[:, 1] > y) & tampa].sum()) for y in alturas])
+    acima_r = np.array([float(area[(V[F].min(axis=1)[:, 1] > y) & ~tampa].sum()) for y in alturas])
+    for k, (seg, fi) in enumerate(zip(linhas, faces)):
+        if len(seg) == 0:
+            raio.append(0.0); frac_tampa.append(0.0); resto_tampa.append(False); secoes.append(None)
+            centros.append(None)
+            continue
+        P = seg.reshape(-1, 2)
+        raio.append(perimetro_esticado(P) / (2 * np.pi))
+        comp = np.linalg.norm(seg[:, 0] - seg[:, 1], axis=1)
+        frac_tampa.append(float(comp[tampa[fi]].sum() / max(comp.sum(), 1e-9)))
+        resto_tampa.append(bool(acima_t[k] > acima_r[k]))
+        # Largura e profundidade no mundo (x e z), não no referencial 2D do corte.
+        W = trimesh.transform_points(np.column_stack([P, np.zeros(len(P))]), para_3d[k])
+        secoes.append((float(np.ptp(W[:, 0])), float(np.ptp(W[:, 2]))))
+        centros.append(W.mean(axis=0))
+    raio = np.array(raio)
+    # Perfil de baixo para cima: centro da base, cortes, centro do topo.
+    perfil = [(0.0, y0)] + list(zip(raio.tolist(), alturas.tolist())) + [(0.0, y1)]
+    pr = np.array(perfil)
+    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pr, axis=0), axis=1))])
+    contagens, comprimentos, espinha = [], [], []
+    k = 1
+    maior = 0
+    while k * CARREIRA_CM < s[-1] - CARREIRA_CM * 0.5:
+        alvo = k * CARREIRA_CM
+        i = int(np.searchsorted(s, alvo))
+        t = (alvo - s[i - 1]) / max(s[i] - s[i - 1], 1e-9)
+        r = pr[i - 1, 0] + t * (pr[i, 0] - pr[i - 1, 0])
+        y = pr[i - 1, 1] + t * (pr[i, 1] - pr[i - 1, 1])
+        j = int(np.clip(np.searchsorted(alturas, y), 0, len(alturas) - 1))
+        L = 2 * np.pi * r
+        if contagens and L * PONTOS_CM < 0.9 * maior and frac_tampa[j] > 0.5 and resto_tampa[j]:
+            break  # fecha aqui: daqui para cima é quase só tampa (a peça presa cobre o resto)
+        comprimentos.append(round(float(L), 2))
+        contagens.append(max(6, int(round(L * PONTOS_CM))))
+        c = centros[j] if centros[j] is not None else np.array([0.0, y, 0.0])
+        espinha.append([round(float(c[0]), 3), round(float(y), 3), round(float(c[2]), 3)])
+        maior = max(maior, contagens[-1])
+        k += 1
+    pico = int(np.argmax(contagens)) if contagens else 0
+    corte = next((n for n in range(pico + 1, len(comprimentos)) if comprimentos[n] * PONTOS_CM < 8), len(contagens))
+    contagens, comprimentos, espinha = contagens[:corte], comprimentos[:corte], espinha[:corte]
+    # Seção típica: mediana da proporção largura/profundidade nas fatias do meio (20% a 80% da altura), com o tamanho
+    # da fatia mais larga. A fatia mais larga sozinha engana (no Patrick, os ombros com as tampas dos braços).
+    meio = [secoes[j] for j in range(len(alturas)) if secoes[j] and 0.2 <= (alturas[j] - y0) / (y1 - y0) <= 0.8]
+    jp = int(np.argmax(raio))
+    sec = None
+    if meio and secoes[jp]:
+        prop = float(np.median([a / max(b, 1e-6) for a, b in meio]))
+        media = float(np.sqrt(secoes[jp][0] * secoes[jp][1]))
+        sec = (media * np.sqrt(prop), media / np.sqrt(prop))
+    base = V[V[:, 1] < y0 + 0.3]
+    origem = np.array([base[:, 0].mean(), y0, base[:, 2].mean()]) if len(base) else np.array([0.0, y0, 0.0])
+    return {
+        "contagens": contagens, "comprimentosCm": comprimentos, "aberto": False, "achatada": False, "aplique": False,
+        "origem": [round(float(x), 3) for x in origem], "eixo": [0.0, 1.0, 0.0],
+        "comprimentoCm": round(y1 - y0, 2), "areaCm2": round(float(m.area), 2), "espinha": espinha,
+        **({"secao": {"larguraCm": round(sec[0], 2), "profundidadeCm": round(sec[1], 2)}} if sec else {}),
+    }
+
+
 def medir_peca(V, F, modo: str, centro_raiz: np.ndarray | None = None) -> dict:
     """modo: "raiz" (corpo, fechado, anel na base), "fechada" (peça presa inteira: bola, braço fechado), "aberta"
     (peça presa aberta na borda), "achatada" (aberta, sem enchimento) ou "aplique" (remendo raso sobre o corpo)."""
@@ -246,6 +349,8 @@ def medir_peca(V, F, modo: str, centro_raiz: np.ndarray | None = None) -> dict:
     if semente_pos is None:
         # Corpo: anel no centro da base (o boneco é feito de baixo para cima).
         semente_pos = np.array([V[:, 0].mean(), V[:, 1].min(), V[:, 2].mean()])
+    if modo == "raiz" and CORPO == "cortes":
+        return medir_corpo_por_cortes(V, F, tampa)
     semente = int(np.argmin(np.linalg.norm(V - semente_pos, axis=1)))
     solver = pp3d.MeshHeatMethodDistanceSolver(V, F)
     aplique = modo == "aplique"
@@ -257,14 +362,17 @@ def medir_peca(V, F, modo: str, centro_raiz: np.ndarray | None = None) -> dict:
     # Peça aberta: até a distância mediana da borda (num bico em cunha, a borda de cima fica bem mais perto da
     # ponta que a de baixo; parar na mais perto deixava o bico curto).
     fim = float(np.median(d[borda])) if len(borda) else float(d.max())
-    contagens, comprimentos = [], []
+    contagens, comprimentos, espinha = [], [], []
     k = 1
     while k * CARREIRA_CM < fim - (0 if len(borda) else CARREIRA_CM * 0.5):
         L = comprimento_da_linha(V, F, d, k * CARREIRA_CM)
         if L <= 0:
             break
-        if tampa.any() and contagens and L * PONTOS_CM < 0.9 * max(contagens) and fracao_na_tampa(V, F, d, k * CARREIRA_CM, tampa) > 0.5 \
-                and resto_e_tampa(V, F, d, k * CARREIRA_CM, tampa):
+        no_corpo = modo == "raiz"
+        if tampa.any() and contagens and fracao_na_tampa(V, F, d, k * CARREIRA_CM, tampa) > 0.5 and (
+                not no_corpo or (L * PONTOS_CM < 0.9 * max(contagens) and resto_e_tampa(V, F, d, k * CARREIRA_CM, tampa))):
+            # Peça presa fechada (braço, olho): o encaixe é onde ela termina; a volta já passa mais pela tampa
+            # do encaixe do que por tecido, então fecha aqui e é costurada.
             # Já fechando, a volta passa mais pela tampa do que por tecido de verdade e, daqui em diante, há mais
             # tampa que tecido: a peça fecha aqui (diminuindo) e a peça presa cobre o resto (os olhos do Pou em cima
             # do corpo). Não vale antes do pico (a base do Patrick tem os furos das pernas) nem quando ainda há
@@ -276,6 +384,7 @@ def medir_peca(V, F, modo: str, centro_raiz: np.ndarray | None = None) -> dict:
             L = max(L, comprimentos[-1])
         comprimentos.append(round(L, 2))
         contagens.append(max(6, int(round(L * PONTOS_CM))))
+        espinha.append(centro_da_linha(V, F, d, k * CARREIRA_CM))
         k += 1
     if len(borda) and fim - (k - 1) * CARREIRA_CM > 0.4 * CARREIRA_CM:
         # Sobrou mais que meia carreira até a borda: a última carreira é a da própria borda (a boca da peça).
@@ -285,6 +394,7 @@ def medir_peca(V, F, modo: str, centro_raiz: np.ndarray | None = None) -> dict:
         if L > 0:
             comprimentos.append(round(L, 2))
             contagens.append(max(6, int(round(L * PONTOS_CM))))
+            espinha.append(centro_da_linha(V, F, d, fim * 0.995))
     if not aberto and contagens:
         # Depois da carreira mais larga, as voltas pequenas do fim (menos de 8 pontos) saem: o fechamento por
         # diminuição do gerador faz esse trecho (senão sobra um "biquinho" de carreiras de 6).
@@ -299,7 +409,14 @@ def medir_peca(V, F, modo: str, centro_raiz: np.ndarray | None = None) -> dict:
                 corte = n
                 break
             menor = min(menor, contagens[n])
-        contagens, comprimentos = contagens[:corte], comprimentos[:corte]
+        contagens, comprimentos, espinha = contagens[:corte], comprimentos[:corte], espinha[:corte]
+    # Seção do corpo na carreira mais larga: largura (lado a lado, x) e profundidade (frente-costas, z). Corpo
+    # achatado vira oval na receita (começa com corrente).
+    secao = None
+    if modo == "raiz" and contagens:
+        P = pontos_da_linha(V, F, d, (int(np.argmax(contagens)) + 1) * CARREIRA_CM)
+        if len(P) > 10:
+            secao = {"larguraCm": round(float(np.ptp(P[:, 0])), 2), "profundidadeCm": round(float(np.ptp(P[:, 2])), 2)}
     # Eixo da peça para a prévia: do anel mágico até o centro da última carreira (ou da borda).
     if encaixe is not None and modo != "raiz":
         fim_pt = encaixe
@@ -323,11 +440,41 @@ def medir_peca(V, F, modo: str, centro_raiz: np.ndarray | None = None) -> dict:
         P = P - np.outer(P @ eixo, eixo)
         s = np.linalg.svd(P, compute_uv=False)
         achatada = bool(len(s) >= 2 and s[1] < 0.4 * s[0])
+    if modo == "fechada" and len(contagens) >= 3:
+        # Peça presa "fechada" mas chata (braço triangular do Patrick): na carreira mais larga, a linha é bem mais
+        # larga que grossa. Vira achatada: feita em voltas, achatada sem enchimento e costurada aberta pela base.
+        P = pontos_da_linha(V, F, d, (int(np.argmax(contagens)) + 1) * CARREIRA_CM)
+        if len(P) > 10:
+            Q = P - P.mean(axis=0)
+            Q = Q - np.outer(Q @ eixo, eixo)
+            s = np.linalg.svd(Q, compute_uv=False)
+            if len(s) >= 2 and s[1] < 0.45 * s[0]:
+                modo, aberto, achatada = "achatada", True, True
+    plana = {}
+    if modo == "achatada":
+        # Peça chata (pena, rabo): direção da largura e contorno no plano dela, a partir do encaixe (y = 0) até
+        # a ponta, para a prévia desenhar a placa com o formato medido e virada como na malha.
+        rel = V - origem
+        ao_longo = rel @ eixo
+        lateral = rel - np.outer(ao_longo, eixo)
+        _, _, vt = np.linalg.svd(lateral - lateral.mean(axis=0), full_matrices=False)
+        w = vt[0] - (vt[0] @ eixo) * eixo
+        w = w / max(np.linalg.norm(w), 1e-9)
+        Q = np.column_stack([rel @ w, ao_longo.max() - ao_longo])
+        try:
+            h = ConvexHull(Q)
+            contorno = Q[h.vertices]
+            plana = {"largura": [round(float(x), 4) for x in w],
+                     "recorte": [round(float(x), 3) for x in contorno.reshape(-1)]}
+        except Exception:
+            pass
     return {
+        **plana,
         "contagens": contagens, "comprimentosCm": comprimentos, "aberto": aberto, "achatada": modo == "achatada" or (achatada and aberto and not aplique),
         "aplique": aplique,
         "origem": [round(float(x), 3) for x in origem], "eixo": [round(float(x), 4) for x in eixo],
-        "comprimentoCm": round(comp, 2), "areaCm2": round(float(m.area), 2),
+        "comprimentoCm": round(comp, 2), "areaCm2": round(float(m.area), 2), "espinha": espinha,
+        **({"secao": secao} if secao else {}),
     }
 
 
@@ -409,7 +556,7 @@ def main() -> None:
             r.update({"id": pid, "instancia": int(i)})
             pecas.append(r)
             print(f"{pid}#{i}: {len(r['contagens'])} carreiras, pontos {r['contagens'][:3]}…{r['contagens'][-3:]}, "
-                  f"{modo_de(pid)}")
+                  f"{'achatada' if r['achatada'] else modo_de(pid)}")
     (PASTA / f"{boneco}.carreiras.json").write_text(json.dumps({"boneco": boneco, "raiz": raiz, "pecas": pecas}, ensure_ascii=False, indent=1), encoding="utf8")
 
 

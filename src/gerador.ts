@@ -356,14 +356,37 @@ function alturaEmpilhada(carreiras: readonly Carreira[], t: Tensao): number {
  * aumentos ou diminuições até a contagem medida (no máximo dobra ou cai pela metade numa carreira, o limite do
  * ponto baixo). Peça fechada termina diminuindo até fechar.
  */
-export function gerarDeContagens(contagens: readonly number[], aberto: boolean): PecaGerada {
+export function gerarDeContagens(contagens: readonly number[], aberto: boolean, ladoReto = 0): PecaGerada {
   const b = new Construtor();
-  b.adicionar([{ op: 'anel', pontos: 6 }]);
-  for (let k = 1; k < contagens.length; k++) {
+  let inicio = 1;
+  if (ladoReto > 0) {
+    // Oval: corrente de base e a 1ª volta em torno dela (como gerarOval); as carreiras medidas menores que essa
+    // volta ficam por conta da corrente.
+    const s = ladoReto;
+    b.adicionar([{ op: 'correntes', n: s + 3 }]);
+    b.adicionar(
+      [{ op: 'aum', n: 1 }, { op: 'pb', n: s }, { op: 'varios', n: 3 }, { op: 'pb', n: s }, { op: 'pb', n: 1 }],
+      {
+        obs:
+          'Comece na 2ª corrente a partir da agulha. Depois dos 3 pb na última corrente, gire a peça e continue ' +
+          'pelo outro lado da corrente; o último pb vai na mesma corrente do primeiro aumento.',
+      },
+    );
+    inicio = contagens.findIndex((c) => c > b.total);
+    if (inicio < 0) inicio = contagens.length;
+  } else b.adicionar([{ op: 'anel', pontos: 6 }]);
+  let avisouOval = false;
+  for (let k = inicio; k < contagens.length; k++) {
     const alvo = Math.min(2 * b.total, Math.max(Math.ceil(b.total / 2), Math.max(6, Math.round(contagens[k]!))));
     const mudanca = alvo - b.total;
     const alternar = (b.ultima + 1) % 2 === 0;
-    if (mudanca > 0) b.adicionar(distribuir(b.total, mudanca, 'aum', alternar));
+    const oval = ladoReto > 0 ? voltaOval(b.total, mudanca, ladoReto, alternar) : undefined;
+    if (oval) {
+      b.adicionar(oval, avisouOval || mudanca === 0 ? {} : {
+        obs: `Oval: cada volta é ponta curva, ${ladoReto} pb (lado reto), ponta curva, ${ladoReto} pb. Aumentos e diminuições só nas pontas.`,
+      });
+      if (mudanca !== 0) avisouOval = true;
+    } else if (mudanca > 0) b.adicionar(distribuir(b.total, mudanca, 'aum', alternar));
     else if (mudanca < 0) b.adicionar(distribuir(b.total, -mudanca, 'dim', alternar));
     else b.retas(1);
   }
@@ -377,6 +400,34 @@ export function gerarDeContagens(contagens: readonly number[], aberto: boolean):
     notas.push(notaFechar(b.total));
   }
   return { carreiras: b.carreiras, notas, aberto };
+}
+
+/**
+ * Volta do oval: ponta curva, lado reto (s pb), ponta curva, lado reto. As mudanças ficam só nas pontas. Sem volta
+ * oval possível (pontas pequenas demais para as mudanças), devolve undefined e a volta é distribuída por igual.
+ */
+export function voltaOval(total: number, mudanca: number, s: number, alternar: boolean): Op[] | undefined {
+  const pontas = total - 2 * s;
+  if (pontas < 2) return undefined;
+  const e1 = Math.floor(pontas / 2);
+  const e2 = pontas - e1;
+  const m1 = Math.trunc(mudanca / 2);
+  const m2 = mudanca - m1;
+  const cabe = (e: number, m: number): boolean => (m >= 0 ? m <= e : -m <= Math.floor(e / 2));
+  if (!cabe(e1, m1) || !cabe(e2, m2)) return undefined;
+  const ponta = (e: number, m: number): Op[] =>
+    m > 0 ? distribuir(e, m, 'aum', alternar) : m < 0 ? distribuir(e, -m, 'dim', alternar) : e > 0 ? [{ op: 'pb', n: e }] : [];
+  return [...ponta(e1, m1), { op: 'pb', n: s }, ...ponta(e2, m2), { op: 'pb', n: s }];
+}
+
+/** Pontos de cada lado reto do oval, quando a seção medida é achatada (uma medida 25% maior que a outra). */
+export function ladoRetoDoOval(parte: Parte, tensao: Tensao): number {
+  const sec = parte.secaoCm;
+  if (!sec) return 0;
+  const maior = Math.max(sec.largura, sec.profundidade);
+  const menor = Math.min(sec.largura, sec.profundidade);
+  if (maior < 1.25 * menor) return 0;
+  return Math.max(1, Math.round((maior - menor) * tensao.pontosPorCm));
 }
 
 export function gerarPerfil(dim: Dimensoes, opcoes: OpcoesGerador = {}): PecaGerada {
@@ -474,7 +525,7 @@ export const NOTA_ACHATADA = 'Peça achatada: não encha. Achate com a abertura 
 function montarReceita(parte: Parte, forma: Forma, origem: Receita['origem'], tensao: Tensao, notasExtras: string[] = []): Receita {
   const aberto = parte.achatada ? true : parte.aberto;
   const peca = parte.carreirasMedidas && parte.carreirasMedidas.length >= 2
-    ? gerarDeContagens(parte.carreirasMedidas, aberto ?? false)
+    ? gerarDeContagens(parte.carreirasMedidas, aberto ?? false, ladoRetoDoOval(parte, tensao))
     : gerarForma(forma, dimensoesDeCalculo(parte), { tensao, ...(aberto !== undefined ? { aberto } : {}) });
   return {
     parteId: parte.id,

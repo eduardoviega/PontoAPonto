@@ -671,7 +671,8 @@ function desenharCena(previa) {
         const malha = new THREE.Mesh(geo, mat);
         if (!placa) malha.scale.set(peca.escalaXZ[0], 1, peca.escalaXZ[1]);
         malha.quaternion.setFromUnitVectors(cima, new THREE.Vector3(...inst.eixo).normalize());
-        if (peca.giroGraus) malha.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(cima, (peca.giroGraus * Math.PI) / 180));
+        const giro = inst.giroGraus ?? peca.giroGraus;
+        if (giro) malha.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(cima, (giro * Math.PI) / 180));
         malha.position.set(...inst.origem);
         malha.userData.id = peca.parteId;
         grupo.add(malha);

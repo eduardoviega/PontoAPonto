@@ -163,7 +163,7 @@ const ehMedida = (v: unknown): v is number => typeof v === 'number' && Number.is
 
 const CAMPOS_PARTE = new Set([
   'id', 'nome', 'tipo', 'forma', 'descricao', 'formaMaisProxima', 'cor', 'quantidade', 'aberto', 'dimensoesCm', 'posicao', 'confianca',
-  'achatada', 'faixas', 'conferencia', 'recorte', 'carreirasMedidas', 'encaixes',
+  'achatada', 'faixas', 'conferencia', 'recorte', 'carreirasMedidas', 'encaixes', 'secaoCm',
 ]);
 const CAMPOS_DETALHE = new Set(['id', 'nome', 'material', 'cor', 'quantidade', 'tamanhoCm', 'forma', 'larguraCm', 'rotacaoGraus', 'camadas', 'posicao']);
 const ehFracao = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
@@ -215,6 +215,8 @@ export function validarAnalise(dado: unknown): Resultado<AnalisePartes> {
     if (p.achatada !== undefined && typeof p.achatada !== 'boolean') erros.push(`${r}: achatada deve ser booleano.`);
     if (p.carreirasMedidas !== undefined && (!Array.isArray(p.carreirasMedidas) || p.carreirasMedidas.length < 2 ||
       p.carreirasMedidas.some((x) => !Number.isInteger(x) || x < 1 || x > 2000))) erros.push(`${r}: carreirasMedidas deve ser uma lista de contagens inteiras.`);
+    if (p.secaoCm !== undefined && (!ehObjeto(p.secaoCm) || typeof p.secaoCm.largura !== 'number' || typeof p.secaoCm.profundidade !== 'number' ||
+      !(p.secaoCm.largura > 0) || !(p.secaoCm.profundidade > 0))) erros.push(`${r}: secaoCm deve ter largura e profundidade positivas.`);
     if (p.encaixes !== undefined && (!Array.isArray(p.encaixes) || p.encaixes.some((e) => !ehObjeto(e) ||
       !Array.isArray(e.origem) || e.origem.length !== 3 || !Array.isArray(e.eixo) || e.eixo.length !== 3 ||
       [...e.origem, ...e.eixo].some((x) => typeof x !== 'number' || !Number.isFinite(x))))) erros.push(`${r}: encaixes deve ter origem e eixo com 3 números cada.`);
