@@ -52,7 +52,12 @@ def main() -> None:
     z = np.load(PASTA / f"{boneco}.pecas.npz")
     V, F, rot, ids = z["vertices"], z["faces"], z["rotulo"], [str(x) for x in z["ids"]]
     malha = trimesh.Trimesh(V, F, process=True)
-    previa = {g.split()[0]: m for g, m in ler_obj(PASTA / f"{boneco}.previa.obj").items() if not g.startswith("detalhe")}
+    # Uma peça pode vir em vários grupos (um por cor): junta pelo id.
+    juntos: dict[str, list] = {}
+    for g, m in ler_obj(PASTA / f"{boneco}.previa.obj").items():
+        if not g.startswith("detalhe"):
+            juntos.setdefault(g.split()[0], []).append(m)
+    previa = {k: trimesh.util.concatenate(v) if len(v) > 1 else v[0] for k, v in juntos.items()}
     receita = trimesh.util.concatenate(list(previa.values()))
     ida = distancia(receita, malha, AMOSTRAS)
     volta = distancia(malha, receita, AMOSTRAS)

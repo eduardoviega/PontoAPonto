@@ -29,3 +29,19 @@ test('colar: a folga deixa a peça por fora da superfície', () => {
   const q = colarNoRelevo([0, 0, 5], r);
   assert.ok(Math.abs(q[2] - 5.1) < 0.03);
 });
+
+test('faixas da foto vão para as carreiras pela altura medida, não pela posição na lista', async () => {
+  const { faixasNasCarreiras } = await import('../src/zero/projeto.ts');
+  const { aplicarFaixas, coresDasCarreiras } = await import('../src/cores.ts');
+  // 10 carreiras: as 5 primeiras em 1 cm de altura, as outras 5 em 9 cm (cabeça comprida).
+  const ys = [0, 0.25, 0.5, 0.75, 1, 3, 5, 7, 9, 10];
+  for (const contagens of [[6, 12, 18, 24, 30, 30, 30, 30, 30, 30], [30, 30, 30, 30, 30, 30, 24, 18, 12, 6]]) {
+    const p = { contagens, espinha: ys.map((y): [number, number, number] => [0, y, 0]) };
+    const parte = { cor: 'rosa', posicao: { presaEm: null, local: '' }, aberto: false };
+    const faixas = faixasNasCarreiras([{ cor: 'verde', de: 0 }, { cor: 'rosa', de: 0.25 }], p, parte);
+    const carreiras = contagens.map((total, i) => ({ n: i + 1, total, ops: [], instrucao: '' })) as never[];
+    const cores = coresDasCarreiras({ cor: 'rosa', carreiras: aplicarFaixas(carreiras, { ...parte, faixas }) });
+    // Até 2,5 cm (25% de 10) ficam as carreiras 1–5, não só as 2 ou 3 primeiras.
+    assert.deepEqual(cores, ['verde', 'verde', 'verde', 'verde', 'verde', 'rosa', 'rosa', 'rosa', 'rosa', 'rosa'], contagens.join(','));
+  }
+});

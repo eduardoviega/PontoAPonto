@@ -85,7 +85,11 @@ export function lerProjetoSalvo(nome: string, pasta: string = PASTA_PROJETOS): P
   if (!existsSync(arquivo)) return undefined;
   const salvo = JSON.parse(readFileSync(arquivo, 'utf8')) as ProjetoSalvo;
   // A prévia 3D é recalculada das receitas salvas: melhorias na prévia valem para projetos antigos, sem chamar a IA.
-  salvo.projeto.previa = montarPrevia(salvo.analise.partes, salvo.projeto.receitas, salvo.analise.detalhes ?? []);
+  // Projeto medido na malha 3D (peças com encaixes) não: a prévia salva já tem os acertos medidos (aplique e
+  // detalhes colados no corpo, peça achatada presa pelo encaixe), que montarPrevia sozinho não refaz.
+  if (!salvo.analise.partes.some((p) => p.encaixes?.length)) {
+    salvo.projeto.previa = montarPrevia(salvo.analise.partes, salvo.projeto.receitas, salvo.analise.detalhes ?? []);
+  }
   // O diagnóstico também é recalculado, com a resposta bruta da visão quando ela foi guardada.
   const arqBruta = join(RAIZ, 'resultados', 'visao', `${nome}.bruta.json`);
   salvo.bruta = existsSync(arqBruta) ? JSON.parse(readFileSync(arqBruta, 'utf8')) : undefined;

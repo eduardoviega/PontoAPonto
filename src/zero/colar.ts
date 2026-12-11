@@ -125,7 +125,17 @@ export function ajustarPrevia(previa: Previa, medidas: readonly Medida[], destin
     if (!destino) continue;
     const tris = superficie(destino);
     const meio = Math.max(det.comprimento, det.largura) * 0.6 + 0.2;
-    for (const inst of det.instancias) inst.relevo = relevoSobre(tris, inst.origem, inst.eixo, meio, 0.02);
+    for (const inst of det.instancias) {
+      // A IA marcou o detalhe olhando a foto (de lado, na altura do boneco): cola na horizontal, na direção em que
+      // ele foi visto. Pela normal da peça, um detalhe na curva de baixo da barriga (as flores do short do Patrick)
+      // ia para baixo dela e, de frente, virava um risco.
+      const h = Math.hypot(inst.eixo[0], inst.eixo[2]);
+      if (h > 0.3) {
+        inst.eixo = [Number((inst.eixo[0] / h).toFixed(4)), 0, Number((inst.eixo[2] / h).toFixed(4))];
+        inst.direita = [inst.eixo[2], 0, -inst.eixo[0]];
+      }
+      inst.relevo = relevoSobre(tris, inst.origem, inst.eixo, meio, 0.02);
+    }
   }
 }
 

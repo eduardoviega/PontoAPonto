@@ -11,7 +11,8 @@ import { girarDoCima, triangulosDaPrevia } from '../piloto/silhueta.ts';
 import { colarNoRelevo } from '../previa.ts';
 import { salvarProjeto } from '../projetos.ts';
 import { validarAnalise } from '../schema-partes.ts';
-import type { AnalisePartes, Parte } from '../tipos.ts';
+import type { AnalisePartes, Carreira, FaixaCor, Parte } from '../tipos.ts';
+import { anelEmCima } from '../cores.ts';
 import { modeloDoAmbiente, type ModeloIA } from '../ia/cliente.ts';
 import { ajustarPrevia } from './colar.ts';
 
@@ -84,6 +85,33 @@ const espelhar = (e: { origem: Vec3; eixo: Vec3; giroGraus?: number; espinha?: V
   ...(e.espinha ? { espinha: e.espinha.map(([x, y, z]): Vec3 => [-x, y, z]) } : {}),
 });
 
+/**
+ * Faixas de cor da leitura (altura na foto, 0 = embaixo) levadas para as carreiras medidas: a altura de cada carreira
+ * é a do centro dela na malha (a espinha), não a posição na lista (na cabeça do Patrick há muitas carreiras em
+ * pouca altura). Devolve faixas na posição que `aplicarFaixas` usa (fração das carreiras, invertida se o anel fica
+ * em cima).
+ */
+export function faixasNasCarreiras(faixas: readonly FaixaCor[], p: Pick<PecaMedida, 'contagens' | 'espinha'>, parte: Pick<Parte, 'posicao' | 'aberto'>): FaixaCor[] {
+  const ys = p.espinha?.map((e) => e[1]) ?? [];
+  const n = p.contagens.length;
+  if (ys.length < 2 || n < 2) return [...faixas];
+  const y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const falsas = p.contagens.map((total, i) => ({ n: i + 1, total, ops: [], instrucao: '' }) as unknown as Carreira);
+  const inverter = anelEmCima(falsas, parte);
+  const corEm = (h: number): string | undefined => [...faixas].reverse().find((f) => f.de <= h + 1e-9)?.cor;
+  const linhas = p.contagens.map((_, k) => {
+    const ao = k / (n - 1);
+    const h = (ys[Math.min(k, ys.length - 1)]! - y0) / Math.max(1e-6, y1 - y0);
+    return { pos: inverter ? 1 - ao : ao, cor: corEm(h) };
+  }).sort((a, b) => a.pos - b.pos);
+  const saida: FaixaCor[] = [];
+  for (const l of linhas) {
+    if (!l.cor || saida.at(-1)?.cor === l.cor) continue;
+    saida.push({ cor: l.cor, de: saida.length ? Math.round(Math.max(0, l.pos - 0.5 / (n - 1)) * 1000) / 1000 : 0 });
+  }
+  return saida;
+}
+
 export function analiseDaMalha(c: CarreirasDoBoneco, segPartes: readonly ParteSeg[], leitura: AnalisePartes | undefined, alturaCm: number): AnalisePartes {
   const partes: Parte[] = [];
   for (const sp of segPartes) {
@@ -130,6 +158,7 @@ export function analiseDaMalha(c: CarreirasDoBoneco, segPartes: readonly ParteSe
       ...(base.achatada && base.aberto && base.recorte && base.recorte.length >= 6 ? { recorte: { pontos: base.recorte } } : {}),
       confianca: 1,
       carreirasMedidas: base.contagens,
+      ...(lida?.faixas?.length ? { faixas: faixasNasCarreiras(lida.faixas, base, { posicao: { presaEm: raiz ? null : sp.presaEm || c.raiz, local: '' }, aberto: base.aberto }) } : {}),
       encaixes,
       ...(base.secao ? { secaoCm: { largura: base.secao.larguraCm, profundidade: base.secao.profundidadeCm } } : {}),
     } as Parte);
@@ -142,12 +171,24 @@ export function previaEmObj(projeto: Projeto): string {
   const linhas: string[] = [];
   let base = 1;
   for (const peca of projeto.previa.pecas) {
-    const tris = triangulosDaPrevia({ ...projeto.previa, pecas: [peca], detalhes: [] }, 32);
-    // "colada": peça plana sobre o corpo (aplique); a folha a desenha por cima do corpo.
-    linhas.push(`g ${peca.parteId}${peca.instancias.some((i) => i.relevo) ? ' colada' : ''} ${peca.cor}`);
-    for (const t of tris) for (const v of t) linhas.push(`v ${v[0].toFixed(4)} ${v[1].toFixed(4)} ${v[2].toFixed(4)}`);
-    for (let i = 0; i < tris.length; i++) linhas.push(`f ${base + 3 * i} ${base + 3 * i + 1} ${base + 3 * i + 2}`);
-    base += 3 * tris.length;
+    const lados = 32;
+    const tris = triangulosDaPrevia({ ...projeto.previa, pecas: [peca], detalhes: [] }, lados);
+    // Uma cor por faixa (a bermuda verde do Patrick): no torneado e na espinha, os triângulos vêm anel a anel
+    // (2 × lados por par de anéis, cópia após cópia). Placa: uma cor só.
+    const porCopia = (peca.perfil.length - 1) * 2 * lados;
+    const corDoTri = (t: number): string => {
+      if (peca.recorte || peca.segmentos.length < 2 || tris.length !== porCopia * peca.instancias.length) return peca.cor;
+      const anel = Math.floor((t % porCopia) / (2 * lados));
+      return (peca.segmentos.find((s) => anel >= s.de && anel < s.ate) ?? peca.segmentos.at(-1)!).cor;
+    };
+    for (const cor of [...new Set(tris.map((_, t) => corDoTri(t)))]) {
+      const meus = tris.filter((_, t) => corDoTri(t) === cor);
+      // "colada": peça plana sobre o corpo (aplique); a folha a desenha por cima do corpo.
+      linhas.push(`g ${peca.parteId}${peca.instancias.some((i) => i.relevo) ? ' colada' : ''} ${cor}`);
+      for (const t of meus) for (const v of t) linhas.push(`v ${v[0].toFixed(4)} ${v[1].toFixed(4)} ${v[2].toFixed(4)}`);
+      for (let i = 0; i < meus.length; i++) linhas.push(`f ${base + 3 * i} ${base + 3 * i + 1} ${base + 3 * i + 2}`);
+      base += 3 * meus.length;
+    }
   }
   // Detalhes (olhos, boca, bordados): disco fino encostado na superfície, um grupo "detalhe <cor hex>" cada.
   for (const det of projeto.previa.detalhes) {
