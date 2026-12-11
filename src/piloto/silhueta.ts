@@ -81,6 +81,9 @@ export function triangulosDaPrevia(previa: Previa, lados = 24): [Vec3, Vec3, Vec
  * à tangente da espinha, com o raio do perfil da receita. Carreiras além das medidas seguem a última direção, com o
  * passo do perfil. O referencial é transportado ao longo da espinha (sem torcer).
  */
+/** Altura de uma carreira (cm): abaixo disso entre vizinhas, a direção da espinha não é confiável. */
+const CARREIRA_CM_ESPINHA = 0.35;
+
 export function aneisNaEspinha(
   perfil: readonly [number, number][], origem: Vec3, eixo: Vec3, espinha: readonly Vec3[], sx: number, sz: number, giro: number, lados: number,
 ): [Vec3, Vec3, Vec3][] {
@@ -99,10 +102,33 @@ export function aneisNaEspinha(
       centros.push(soma(ult, dir, Math.max(0.02, perfil[i]![1] - perfil[i - 1]![1])));
     }
   }
+  // A espinha medida na malha tem ruído lateral (±1 mm) e, na base achatada, carreiras quase na mesma altura: a
+  // direção entre vizinhas vira quase horizontal e o anel deita. Suaviza só o desvio lateral (a altura fica) e, onde
+  // as carreiras estão próximas demais para dar direção, usa o eixo da peça.
+  const e = unit(eixo);
+  const alt = centros.map((c) => dot(sub(c, centros[0]!), e));
+  const lat = centros.map((c, i) => sub(sub(c, centros[0]!), [e[0] * alt[i]!, e[1] * alt[i]!, e[2] * alt[i]!]));
+  const sigma = 1.5, raio = 4;
+  const suaves = centros.map((_, i) => {
+    let p: Vec3 = [0, 0, 0], w = 0;
+    for (let j = Math.max(0, i - raio); j <= Math.min(centros.length - 1, i + raio); j++) {
+      const k = Math.exp(-((j - i) ** 2) / (2 * sigma * sigma));
+      p = soma(p, lat[j]!, k);
+      w += k;
+    }
+    return soma(soma(centros[0]!, [p[0] / w, p[1] / w, p[2] / w]), e, alt[i]!);
+  });
+  centros.splice(0, centros.length, ...suaves);
+  // Direção pela janela do tamanho do anel: um anel largo não vira mais rápido que o próprio raio (senão os anéis
+  // vizinhos se cruzam e o corpo fica em faixas); um membro fino ainda acompanha a dobra.
   const tang = centros.map((_, i) => {
-    const a = centros[Math.max(0, i - 1)]!, b = centros[Math.min(centros.length - 1, i + 1)]!;
-    const t = sub(b, a);
-    return Math.hypot(...t) > 1e-6 ? unit(t) : unit(eixo);
+    const k = Math.max(1, Math.ceil(perfil[i]![0] / CARREIRA_CM_ESPINHA));
+    const ia = Math.max(0, i - k), ib = Math.min(centros.length - 1, i + k);
+    const t = sub(centros[ib]!, centros[ia]!);
+    const passo = Math.hypot(...t);
+    if (passo < 1e-6) return e;
+    const w = Math.min(1, passo / ((ib - ia) * CARREIRA_CM_ESPINHA));
+    return unit(soma(soma([0, 0, 0], e, 1 - w), unit(t), w));
   });
   // Referencial inicial: o x local da peça (com o giro), transportado ao longo da espinha.
   let u = girarDoCima(eixo)([Math.cos(giro), 0, -Math.sin(giro)]);

@@ -779,9 +779,31 @@ function geometriaNaEspinha(perfil, inst, [sx, sz], giro, de, ate, lados) {
       centros.push(ult.clone().addScaledVector(dir, Math.max(0.02, perfil[i][1] - perfil[i - 1][1])));
     }
   }
+  // Ruído lateral da espinha e base achatada (carreiras quase na mesma altura) deitariam os anéis: suaviza só o
+  // desvio lateral e, onde as carreiras estão próximas demais para dar direção, usa o eixo (igual a silhueta.ts).
+  const o = centros[0].clone();
+  const alt = centros.map((c) => c.clone().sub(o).dot(eixo));
+  const lat = centros.map((c, i) => c.clone().sub(o).addScaledVector(eixo, -alt[i]));
+  const suaves = centros.map((_, i) => {
+    const p = new THREE.Vector3();
+    let w = 0;
+    for (let j = Math.max(0, i - 4); j <= Math.min(centros.length - 1, i + 4); j++) {
+      const k = Math.exp(-((j - i) ** 2) / (2 * 1.5 * 1.5));
+      p.addScaledVector(lat[j], k);
+      w += k;
+    }
+    return o.clone().addScaledVector(p, 1 / w).addScaledVector(eixo, alt[i]);
+  });
+  centros.splice(0, centros.length, ...suaves);
+  // Direção pela janela do tamanho do anel: anel largo não vira mais rápido que o próprio raio (igual a silhueta.ts).
   const tang = centros.map((_, i) => {
-    const t = centros[Math.min(centros.length - 1, i + 1)].clone().sub(centros[Math.max(0, i - 1)]);
-    return t.length() > 1e-6 ? t.normalize() : eixo.clone();
+    const k = Math.max(1, Math.ceil(perfil[i][0] / 0.35));
+    const ia = Math.max(0, i - k), ib = Math.min(centros.length - 1, i + k);
+    const t = centros[ib].clone().sub(centros[ia]);
+    const passo = t.length();
+    if (passo < 1e-6) return eixo.clone();
+    const w = Math.min(1, passo / ((ib - ia) * 0.35));
+    return eixo.clone().multiplyScalar(1 - w).addScaledVector(t.normalize(), w).normalize();
   });
   // Referencial inicial: o x local da peça (com o giro), levado do "cima" para o eixo, como no torneado.
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), eixo);
