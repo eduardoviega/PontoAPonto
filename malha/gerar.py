@@ -20,6 +20,7 @@ import os  # noqa: E402
 
 # Pesos baixados para ferramentas/modelos (fora do git), não para o cache do usuário.
 os.environ.setdefault("HY3DGEN_MODELS", str(RAIZ / "ferramentas" / "modelos"))
+os.environ.setdefault("HF_HUB_OFFLINE", "1")  # pesos já baixados em ferramentas/modelos; não consulta o Hugging Face
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
