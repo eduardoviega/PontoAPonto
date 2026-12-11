@@ -112,6 +112,20 @@ export function faixasNasCarreiras(faixas: readonly FaixaCor[], p: Pick<PecaMedi
   return saida;
 }
 
+/**
+ * Peça achatada aberta: a ponta solta (anel mágico) é a extremidade mais longe do corpo. A medida às vezes começa
+ * pelo lado preso (penas do rabo do Red, que na malha se juntam num leque): vira, para a base ficar no corpo.
+ */
+export function pontaLonge(p: Pick<PecaMedida, 'achatada' | 'aberto' | 'origem' | 'eixo' | 'comprimentoCm'>, c: CarreirasDoBoneco): { origem: Vec3; eixo: Vec3 } {
+  const raiz = c.pecas.find((x) => x.id === c.raiz);
+  const eixoCorpo = raiz?.espinha?.length ? raiz.espinha : raiz ? [raiz.origem] : [];
+  if (!(p.achatada && p.aberto) || !eixoCorpo.length) return { origem: p.origem, eixo: p.eixo };
+  const ate = (q: Vec3): number => Math.min(...eixoCorpo.map((e) => Math.hypot(q[0] - e[0], q[1] - e[1], q[2] - e[2])));
+  const outra = p.origem.map((x, i) => Number((x + p.eixo[i]! * p.comprimentoCm).toFixed(3))) as Vec3;
+  if (ate(outra) <= ate(p.origem)) return { origem: p.origem, eixo: p.eixo };
+  return { origem: outra, eixo: p.eixo.map((x) => -x) as Vec3 };
+}
+
 export function analiseDaMalha(c: CarreirasDoBoneco, segPartes: readonly ParteSeg[], leitura: AnalisePartes | undefined, alturaCm: number): AnalisePartes {
   const partes: Parte[] = [];
   for (const sp of segPartes) {
@@ -121,9 +135,9 @@ export function analiseDaMalha(c: CarreirasDoBoneco, segPartes: readonly ParteSe
     const lida = leitura?.partes.find((p) => p.id === sp.id);
     const raiz = sp.id === c.raiz;
     const quantidade = Math.max(1, sp.quantidade || 1, pecas.length);
-    const encaixes = pecas.map((p) => ({
-      origem: p.origem, eixo: p.eixo,
-      ...(p.largura ? { giroGraus: giroPara(p.eixo, p.largura) } : {}),
+    const encaixes = pecas.map((p0) => ({ p: p0, ...pontaLonge(p0, c) })).map(({ p, origem, eixo }) => ({
+      origem, eixo,
+      ...(p.largura ? { giroGraus: giroPara(eixo, p.largura) } : {}),
       ...(p.espinha?.length && !(p.achatada && p.aberto) && (ESPINHA === 'todas' || (ESPINHA === 'corpo' && raiz)) ? { espinha: p.espinha } : {}),
     }));
     while (encaixes.length < quantidade) encaixes.push(espelhar(encaixes[0]!));

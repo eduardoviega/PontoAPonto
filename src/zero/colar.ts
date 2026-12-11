@@ -108,16 +108,41 @@ export function ajustarPrevia(previa: Previa, medidas: readonly Medida[], destin
     const H = peca.perfil.at(-1)![1];
     for (const inst of peca.instancias) {
       // A medida desta cópia: a de origem mais perto (a cópia espelhada casa com a medida espelhada).
+      // (A cópia pode ter sido virada, com a ponta na outra extremidade da medida: casa com ela também.)
       let melhor: Medida | undefined, dist = Infinity;
-      for (const m of minhas) {
-        for (const sx of [1, -1]) {
-          const e = Math.hypot(inst.origem[0] - sx * m.origem[0], inst.origem[1] - m.origem[1], inst.origem[2] - m.origem[2]);
-          if (e < dist) { dist = e; melhor = m; }
+      for (const m0 of minhas) {
+        const outra = m0.origem.map((x, i) => x + m0.eixo[i]! * m0.comprimentoCm) as Vec3;
+        for (const m of [m0, { ...m0, origem: outra, eixo: m0.eixo.map((x) => -x) as Vec3 }]) {
+          for (const sx of [1, -1]) {
+            const e = Math.hypot(inst.origem[0] - sx * m.origem[0], inst.origem[1] - m.origem[1], inst.origem[2] - m.origem[2]);
+            if (e < dist) { dist = e; melhor = m; }
+          }
         }
       }
       if (!melhor || dist > 0.5) continue;
-      const k = melhor.comprimentoCm - H;
-      inst.origem = [0, 1, 2].map((i) => Number((inst.origem[i]! + inst.eixo[i]! * k).toFixed(3))) as Vec3;
+      let k = melhor.comprimentoCm - H;
+      // A base (onde a peça é costurada) precisa ficar dentro do corpo: penas medidas separadas que na malha se
+      // juntam num leque antes do corpo (o rabo do Red) ficavam com a base 1,4 cm atrás das costas. Desliza a peça
+      // inteira ao longo do eixo até a base entrar 0,2 cm (no máximo 4 cm); o formato e o tamanho não mudam.
+      const corpo = superficie(raiz);
+      const base = (s: number): Vec3 => [0, 1, 2].map((i) => inst.origem[i]! + inst.eixo[i]! * (k + H + s)) as Vec3;
+      let mover: Vec3 = [0, 0, 0];
+      if (peca.parteId !== raiz && !dentro(base(0), corpo)) {
+        let achou = false;
+        for (let s = 0.1; s <= 1.5 && !achou; s += 0.1) {
+          if (dentro(base(s), corpo)) { k += s + 0.2; achou = true; }
+        }
+        if (!achou) {
+          // Pelo eixo não chega (a pena de baixo do rabo aponta para longe do corpo): leva a peça inteira, sem
+          // girar, até o ponto do corpo mais perto da base, com a base 0,2 cm para dentro (onde vai a costura).
+          const b = base(0);
+          let perto = corpo[0]![0], d = Infinity;
+          for (const tri of corpo) for (const q of tri) { const e = Math.hypot(...sub(q, b)); if (e < d) { d = e; perto = q; } }
+          const n = normalPerto(corpo, perto);
+          mover = [0, 1, 2].map((i) => perto[i]! - n[i]! * 0.2 - b[i]!) as Vec3;
+        }
+      }
+      inst.origem = [0, 1, 2].map((i) => Number((inst.origem[i]! + inst.eixo[i]! * k + mover[i]!).toFixed(3))) as Vec3;
     }
   }
   for (const det of previa.detalhes) {
