@@ -26,8 +26,6 @@ export interface InstanciaPrevia {
    * à espinha, com o raio da receita. Mostra a postura da peça cheia (curvada, inclinada) sem mudar as contagens.
    */
   espinha?: Vec3[];
-  /** Largura/profundidade de cada carreira medida (a carreira vira elipse com a mesma volta). */
-  proporcoes?: number[];
   /** Peça plana (aplique) colada na superfície do destino: cada vértice desce até ela (ver `colarNoRelevo`). */
   relevo?: Relevo;
 }
@@ -449,7 +447,6 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
         origem: e.origem, eixo: e.eixo, medida: true,
         ...(e.giroGraus !== undefined ? { giroGraus: e.giroGraus } : {}),
         ...(e.espinha?.length ? { espinha: e.espinha } : {}),
-        ...(e.proporcoes?.length ? { proporcoes: e.proporcoes } : {}),
       });
     }
     medidasNaMalha.add(p.id);

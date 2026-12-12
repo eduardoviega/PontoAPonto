@@ -53,7 +53,7 @@ export function triangulosDaPrevia(previa: Previa, lados = 24): [Vec3, Vec3, Vec
         continue;
       }
       if (inst.espinha?.length) {
-        tris.push(...aneisNaEspinha(peca.perfil, inst.origem, inst.eixo, inst.espinha, sx, sz, g, lados, inst.proporcoes));
+        tris.push(...aneisNaEspinha(peca.perfil, inst.origem, inst.eixo, inst.espinha, sx, sz, g, lados));
         continue;
       }
       const mundo = (r: number, y: number, k: number): Vec3 => {
@@ -85,19 +85,8 @@ export function triangulosDaPrevia(previa: Previa, lados = 24): [Vec3, Vec3, Vec
 /** Altura de uma carreira (cm): abaixo disso entre vizinhas, a direção da espinha não é confiável. */
 const CARREIRA_CM_ESPINHA = 0.35;
 
-/**
- * Fator das semi-eixos de uma elipse de proporção `a` (largura/profundidade) com a mesma volta do círculo de raio 1
- * (Ramanujan): semi-eixos f·√a e f/√a. A carreira de crochê tem a volta fixa; o enchimento é que a deixa oval.
- */
-export function fatorElipse(a: number): number {
-  const s = Math.sqrt(Math.max(0.1, a));
-  const A = s, B = 1 / s;
-  return 2 / (3 * (A + B) - Math.sqrt((3 * A + B) * (A + 3 * B)));
-}
-
 export function aneisDaEspinha(
   perfil: readonly [number, number][], origem: Vec3, eixo: Vec3, espinha: readonly Vec3[], sx: number, sz: number, giro: number, lados: number,
-  proporcoes?: readonly number[],
 ): Vec3[][] {
   const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const soma = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]];
@@ -120,14 +109,11 @@ export function aneisDaEspinha(
   const e = unit(eixo);
   const alt = centros.map((c) => dot(sub(c, centros[0]!), e));
   const lat = centros.map((c, i) => sub(sub(c, centros[0]!), [e[0] * alt[i]!, e[1] * alt[i]!, e[2] * alt[i]!]));
-  // Janela do tamanho do anel e peso pelo raio²: um anel largo não desvia na escala menor que o próprio raio, e as
-  // carreiras pequenas do fechamento (topo do Red) seguem as largas em vez de puxar o corpo para um lado.
+  const sigma = 1.5, raio = 4;
   const suaves = centros.map((_, i) => {
-    const sigma = Math.max(1.5, (0.5 * perfil[i]![0]) / CARREIRA_CM_ESPINHA);
-    const raio = Math.ceil(2.5 * sigma);
     let p: Vec3 = [0, 0, 0], w = 0;
     for (let j = Math.max(0, i - raio); j <= Math.min(centros.length - 1, i + raio); j++) {
-      const k = Math.exp(-((j - i) ** 2) / (2 * sigma * sigma)) * (perfil[j]![0] + 0.3) ** 2;
+      const k = Math.exp(-((j - i) ** 2) / (2 * sigma * sigma));
       p = soma(p, lat[j]!, k);
       w += k;
     }
@@ -155,14 +141,10 @@ export function aneisDaEspinha(
     u = unit(u);
     const v = cruz(u, t);
     const r = perfil[i]![0];
-    // Seção oval medida (largura/profundidade), com a mesma volta: x local = largura, z local = profundidade.
-    const pr = proporcoes?.length ? proporcoes[Math.min(Math.max(i - 1, 0), proporcoes.length - 1)]! : 1;
-    const f = pr === 1 ? 1 : fatorElipse(pr);
-    const ex = sx * f * Math.sqrt(pr), ez = sz * f / Math.sqrt(pr);
     const anel: Vec3[] = [];
     for (let k = 0; k <= lados; k++) {
       const a = (2 * Math.PI * k) / lados;
-      anel.push(soma(soma(centros[i]!, u, r * Math.sin(a) * ex), v, r * Math.cos(a) * ez));
+      anel.push(soma(soma(centros[i]!, u, r * Math.sin(a) * sx), v, r * Math.cos(a) * sz));
     }
     aneis.push(anel);
   }
@@ -172,9 +154,8 @@ export function aneisDaEspinha(
 /** Triângulos dos anéis de `aneisDaEspinha` (um tubo aberto nas pontas). */
 export function aneisNaEspinha(
   perfil: readonly [number, number][], origem: Vec3, eixo: Vec3, espinha: readonly Vec3[], sx: number, sz: number, giro: number, lados: number,
-  proporcoes?: readonly number[],
 ): [Vec3, Vec3, Vec3][] {
-  const aneis = aneisDaEspinha(perfil, origem, eixo, espinha, sx, sz, giro, lados, proporcoes);
+  const aneis = aneisDaEspinha(perfil, origem, eixo, espinha, sx, sz, giro, lados);
   const tris: [Vec3, Vec3, Vec3][] = [];
   for (let i = 0; i + 1 < aneis.length; i++) {
     for (let k = 0; k < lados; k++) {

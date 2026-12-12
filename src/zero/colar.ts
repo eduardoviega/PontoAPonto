@@ -255,7 +255,7 @@ function carreirasDaCopia(peca: PecaPrevia, inst: InstanciaPrevia, corpo: readon
       let borda: Vec3[];
       if (e.length) {
         const espinha = [...e, ...Array.from({ length: k }, (_, j) => boca.map((x, i) => x + t[i]! * (j + 1) * carreiraCm) as Vec3)];
-        borda = aneisDaEspinha(perfil, inst.origem, inst.eixo, espinha, sx, sz, giro, 16, inst.proporcoes).at(-1)!.slice(0, 16);
+        borda = aneisDaEspinha(perfil, inst.origem, inst.eixo, espinha, sx, sz, giro, 16).at(-1)!.slice(0, 16);
       } else {
         const ee = unit(inst.eixo);
         const u = unit(cruz(Math.abs(ee[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], ee)), v = cruz(ee, u);

@@ -41,8 +41,6 @@ export interface PecaMedida {
   recorte?: number[];
   /** Centro de cada carreira (mundo, cm). */
   espinha?: Vec3[];
-  /** Largura/profundidade de cada carreira (corpo medido por cortes). */
-  proporcoes?: number[];
 }
 
 /**
@@ -141,7 +139,6 @@ export function analiseDaMalha(c: CarreirasDoBoneco, segPartes: readonly ParteSe
       origem, eixo,
       ...(p.largura ? { giroGraus: giroPara(eixo, p.largura) } : {}),
       ...(p.espinha?.length && !(p.achatada && p.aberto) && (ESPINHA === 'todas' || (ESPINHA === 'corpo' && raiz)) ? { espinha: p.espinha } : {}),
-      ...(p.proporcoes?.length && p.espinha?.length ? { proporcoes: p.proporcoes } : {}),
     }));
     while (encaixes.length < quantidade) encaixes.push(espelhar(encaixes[0]!));
     const fechada = !base.aberto;
