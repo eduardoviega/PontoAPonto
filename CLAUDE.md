@@ -1,4 +1,4 @@
-# Ponto a Ponto: foto → receita de amigurumi (Junção B)
+# Ponto a Ponto: fotos → receita de amigurumi
 
 Nome do projeto: **Ponto a Ponto**. Subtítulo: _a IA interpreta a foto, o código confere cada carreira._
 
@@ -6,21 +6,22 @@ Trabalho final da disciplina "IA no desenvolvimento profissional". **Entrega e a
 Responda e escreva comentários, mensagens de erro e textos da receita em **português**.
 
 ## Ideia
-Ferramenta que recebe a foto de um boneco e gera uma receita de amigurumi (crochê) carreira por carreira,
-com montagem e prévia 3D. Princípio: **a IA interpreta e cria; o código calcula e confere.**
+Ferramenta que recebe de 1 a 5 fotos de um boneco e gera a receita de amigurumi (crochê) carreira por carreira,
+com materiais, montagem, prévia 3D e PDF. Princípio: **a IA interpreta e dá nome; o código mede, calcula e confere.**
 
-## Arquitetura (Junção B)
-1. IA (visão) → JSON de partes (`SCHEMA_ANALISE` em `src/schema-partes.ts`; **pronto**, `src/ia/visao.ts`). Parte `primitiva`
-   (esfera, cilindro, cone, oval) ou `livre` (descrição + `formaMaisProxima`), com dimensões, cor, posição e confiança.
-2. Tela de ajuste humano: usuário confirma/corrige as partes (**pronto**, `web/`).
-3. Gerador paramétrico (sem IA) para as primitivas — `src/gerador.ts`. **Pronto.**
-4. IA escreve as partes livres no mesmo formato JSON (`ops` + `total`), usando receitas do gerador como few-shot (**pronto**, `src/ia/partes-livres.ts`).
-5. Validador: consistência (`src/consistencia.ts`) + forma/tamanho (`src/tamanho.ts`), juntos em `validarReceita` (**pronto**).
-   Se falhar, o erro volta para a IA (máx. 3 tentativas); depois, fallback para a primitiva mais próxima (**pronto**).
-6. Montagem: conferir circunferências das partes costuradas (`pontosFinais`); IA reescreve as instruções (**pronto**, `src/montagem.ts`).
-7. Saída: receita em PT (pb, aum, dim, anel mágico) + materiais + prévia 3D (three.js) (**pronto**, `src/previa.ts`, `web/`).
-
-A abordagem "só prompt" entra apenas como comparação na apresentação.
+## Arquitetura (malha 3D; a versão entregue, na `main` desde 13/12/2026)
+A forma vem de uma malha 3D gerada das fotos e as carreiras são medidas sobre ela. A IA faz 3 chamadas por boneco.
+1. **Visão (IA)** → partes, quantidade, cores, detalhes e altura (`src/ia/visao.ts`, `SCHEMA_ANALISE`).
+2. **Recorte** do boneco em cada foto (rembg, local) e **segmentação (IA)**: contornos 0–1000 de cada peça, sem
+   medidas (`src/piloto/segmentacao.ts`); o SAM recorta cada peça usando o contorno só como pista.
+3. **Malha 3D** local (`malha/gerar.py`, Hunyuan3D-2mv), nas duas escolhas de lado; fica a que casa com as fotos.
+4. **Peças na malha** (`src/zero/rotulos.ts` + `malha/pecas.py`) e **carreiras medidas** (`malha/carreiras.py`).
+5. **Receita** (`src/zero/projeto.ts`): contagens medidas → gerador → validador; prévia 3D na posição medida.
+6. **Montagem (IA)** reescreve as instruções sem mudar números (`src/montagem.ts`).
+7. **Conferência receita × malha** (`malha/conferir.py`): % dos pontos da prévia a < 0,5 cm da malha.
+Ponta a ponta: `npm run boneco <nome>` (`src/zero/completo.ts`) ou o botão "Gerar pela malha 3D" na interface.
+A abordagem "só prompt" entra apenas como comparação na apresentação. O fluxo antigo (Junção B: IA dá as medidas,
+tela de ajuste, partes livres escritas pela IA) continua no código e nos testes, mas saiu da interface.
 
 ## Decisões técnicas
 - TypeScript em tudo, Node ≥ 22.6 rodando `.ts` direto (`--experimental-strip-types`). Só sintaxe apagável
@@ -63,12 +64,17 @@ A abordagem "só prompt" entra apenas como comparação na apresentação.
   libera a placa depois de cada pedido para o Hunyuan3D). Uma geração nunca mistura provedores. `GEMINI_PAGO=1` (chave
   com faturamento) usa só o `GEMINI_MODELO`, sem limite diário e sem cair para modelos mais fracos. No teste real o
   modelo local leu o Pou mal (corpo como esfera de 4 cm) e levou ~2 min por pedido.
+- Interface (13/12/2026): só o fluxo da malha. Receita com nota receita × malha (geral e por peça), tabela de peças
+  que destaca no 3D, modos Receita / Malha das fotos / Sobrepor / Lado a lado (`/malhas/<boneco>.pecas.glb`, sem
+  normais no arquivo: a interface calcula), PDF por quadro invisível (`print()`), excluir boneco
+  (`DELETE /api/salvos/<nome>`, `src/zero/salvos.ts`), progresso com tempo, IA usada (`resultados/malhas/<boneco>.ia.json`).
+  Visual de caderno de receitas: grafite quente, lilás do ícone só em ação/seleção, Fraunces + IBM Plex; ícone em `web/img/`.
 - Fotos: a interface reduz no navegador; o lote reduz com `sharp` (1600 px, JPEG).
 - Cota do Gemini gratuito: 20 pedidos/dia POR MODELO. Reserva automática entre 6 modelos (`MODELOS_GEMINI_RESERVA`,
   decidido em 08/12/2026), uso em `resultados/.cota-gemini.json`; o lote é retomável.
   Evite gastar cota em testes manuais: os testes automáticos usam IA falsa.
 
-## Piloto "medir a foto" (branch `piloto-silhueta`, 10/12/2026)
+## Histórico: piloto "medir a foto" (branch `piloto-silhueta`, 10/12/2026)
 Worktree separada (`../amigurumi-silhueta`), só com Pou, Red e Patrick. Fluxo novo:
 1. Recorte exato do boneco em cada foto, sem IA de nuvem: `npm run recortar <bonecos>` (rembg num `.venv` local,
    modelo isnet-general-use) → `resultados/piloto/mascaras/`.
@@ -93,7 +99,7 @@ Worktree separada (`../amigurumi-silhueta`), só com Pou, Red e Patrick. Fluxo n
 Prévia: enchimento sobe no mínimo 15% por carreira e o fechamento fica plano (sem ponta no topo).
 Reserva do Gemini: modelo com 503 passa para o próximo.
 
-## Alternativa E "do zero": malha 3D (branch `do-zero`, 10/12/2026)
+## Histórico: alternativa E "do zero", malha 3D (branch `do-zero`, 10–13/12/2026; virou a versão principal)
 O piloto chegou no teto de "adivinhar o 3D pelo contorno 2D". Aqui a forma vem de uma malha 3D gerada das fotos e
 as carreiras são medidas sobre ela; a IA (Gemini) só dá nomes, cores, detalhes e montagem.
 1. `malha/gerar.py` (Python, `.venv-3d`, torch + CUDA): Hunyuan3D-2mv **localmente** (RTX 3060 Ti, ~6 GB) com as
@@ -125,25 +131,13 @@ Boneco novo de ponta a ponta: `npm run boneco <nome> [--altura 15]` (`src/zero/c
 3 chamadas de IA, etapas prontas são puladas. Na interface: "Gerar pela malha 3D" (`POST /api/malha`, progresso em
 `GET /api/malha/<nome>`; `src/zero/tarefas.ts`, uma tarefa por vez, processo separado). Python todo na `.venv-3d`.
 
-## Cronograma restante
-| Dia | Tarefa | Situação |
-|---|---|---|
-| até 9/12 | Checagem de tamanho; visão → JSON | código pronto; falta rodar nas ~15 fotos (`npm run visao`, precisa da GEMINI_API_KEY) |
-| 8–9 | IA nas partes livres + loop + fallback | pronto |
-| 10 | Montagem e compatibilidade | pronto |
-| 11–12 | Interface, tela de ajuste, prévia 3D | pronto |
-| 13 | Comparativo | script pronto (`npm run comparativo`); falta rodar com a chave |
-| 14–15 | Slides e ensaio | a fazer |
-
 ## Comandos
 ```bash
-npm install
 npm test
 npm run typecheck
-npm run exemplo   # receita do urso de exemplo em markdown
-npm run schema    # JSON Schema da análise de partes
-npm run servidor  # interface em http://localhost:3000 (?demo abre o urso)
-npm run comparativo
-npm run visao     # fotos/ → resultados/visao/
-npm run testar-ia # confere chave e modelo
+npm run servidor              # interface em http://localhost:3000
+npm run boneco <nome> [--altura 15] [--ia gemini|local] [--refazer] [--sem-ia]
+npm run malha <bonecos>       # malha, peças, carreiras, receita e conferência (leitura já feita)
+npm run testar-ia             # confere chave e modelo
+npm run comparativo           # só prompt × fluxo (feito para o fluxo antigo)
 ```
