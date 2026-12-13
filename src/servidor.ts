@@ -10,6 +10,7 @@
 //   DELETE /api/salvos/<nome>        → apaga tudo do boneco (fotos, leitura, malha, receita)
 //   POST /api/revisar                → revisão visual: fotos + vistas do 3D → diferenças com correções
 //   GET  /fotos/<arquivo>            → fotos de teste (só imagens da pasta fotos/)
+//   GET  /malhas/<boneco>.pecas.glb  → malha 3D das fotos separada em peças (para ver ao lado da receita)
 //   POST /api/analisar    → { imagens: [{ base64, tipo }] (1 a 5), alturaTotalCm, observacao? } → resultado da visão
 //   POST /api/receita     → { analise, usarIA } → projeto completo (receitas, relatório, montagem, prévia, markdown)
 //
@@ -30,7 +31,7 @@ import { ajustarAsFotos, segmentacaoSalva, semelhanca } from './piloto/servico.t
 import { PASTA_FOTOS, fotosDoBoneco, lerAnalise, lerProjetoSalvo, listarAnalises } from './projetos.ts';
 import { VISTAS_REVISAO, revisarPrevia, type VistaRevisao } from './ia/revisao.ts';
 import { ErroTarefa, iniciarTarefa, tarefaDe, tarefaRodando } from './zero/tarefas.ts';
-import { bonecoDaReceita, excluirBoneco, infoMalha } from './zero/salvos.ts';
+import { arquivoMalha, bonecoDaReceita, excluirBoneco, infoMalha } from './zero/salvos.ts';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = join(RAIZ, 'web');
@@ -261,6 +262,16 @@ export function criarServidor(ia: ModeloIA | undefined) {
         const a = listarAnalises().find((x) => x.nome === nome);
         if (!a) throw new ErroHTTP(404, `Não há análise salva para "${nome}".`);
         return responder(res, 200, lerAnalise(a.arquivo));
+      }
+      const malha = req.method === 'GET' ? url.pathname.match(/^\/malhas\/([a-z0-9-]+)\.pecas\.glb$/) : null;
+      if (malha) {
+        try {
+          const dados = await readFile(arquivoMalha(malha[1]!, RAIZ));
+          res.writeHead(200, { 'content-type': 'model/gltf-binary', 'cache-control': 'no-cache' });
+          return void res.end(dados);
+        } catch {
+          throw new ErroHTTP(404, 'Malha não encontrada.');
+        }
       }
       if (req.method === 'GET' && url.pathname.startsWith('/fotos/')) return await servirFoto(res, decodeURIComponent(url.pathname.slice('/fotos/'.length)));
       if (req.method === 'GET' && !url.pathname.startsWith('/api/')) return await servirArquivo(res, url.pathname);

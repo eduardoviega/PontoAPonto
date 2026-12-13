@@ -140,3 +140,6 @@ details li { font-size: .8rem; }
 .salvo button.perigo:hover { background: var(--bad-soft); }
 .progresso-malha li.atual { font-weight: 600; }
 .progresso-malha .tempo { font-weight: 400; color: var(--muted); }
+.camadas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.camadas button { padding: 5px 10px; font-size: .8rem; }
+.camadas button.ativo { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }

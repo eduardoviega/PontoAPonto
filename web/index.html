@@ -81,6 +81,12 @@
       <div class="resultado-grid">
         <div class="palco">
           <div id="cena" aria-label="Prévia 3D do amigurumi"></div>
+          <div class="camadas" id="camadas" role="group" aria-label="O que mostrar no 3D" hidden>
+            <button class="secundario ativo" data-camada="receita" title="O 3D calculado das carreiras da receita">Receita</button>
+            <button class="secundario" data-camada="malha" title="A malha 3D gerada das fotos, colorida pelas peças que o código separou">Malha das fotos</button>
+            <button class="secundario" data-camada="juntas" title="A receita com a malha das fotos por cima, em linhas">Sobrepor</button>
+            <button class="secundario" data-camada="lado" title="A malha das fotos e a receita, uma ao lado da outra">Lado a lado</button>
+          </div>
           <div class="vistas" role="group" aria-label="Vistas da prévia 3D">
             <button class="secundario" data-vista="frente">Frente</button>
             <button class="secundario" data-vista="lado">Lado</button>
@@ -88,7 +94,7 @@
             <button class="secundario" data-vista="cima">Cima</button>
             <button class="secundario" data-vista="todos" id="btn-mostrar-tudo" hidden>Mostrar tudo</button>
           </div>
-          <p class="legenda">Prévia 3D calculada das próprias carreiras: arraste para girar, role para aproximar.</p>
+          <p class="legenda" id="legenda-3d">Prévia 3D calculada das próprias carreiras: arraste para girar, role para aproximar.</p>
           <ul class="fotos-resultado" id="fotos-resultado" aria-label="Fotos do boneco"></ul>
         </div>
         <div class="validacao">

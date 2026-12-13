@@ -11,7 +11,7 @@ function raizFalsa(): string {
     'fotos/pou-8cm-1.jpg', 'fotos/pou-8cm-2.jpg', 'fotos/pou-8cm-2-1.jpg',
     'resultados/visao/pou-8cm-malha.json', 'resultados/visao/pou-8cm.bruta.json', 'resultados/visao/pou-8cm-2-malha.json',
     'resultados/piloto/pou-8cm.seg.json', 'resultados/piloto/mascaras/pou-8cm-1.png',
-    'resultados/malhas/pou-8cm.glb', 'resultados/malhas/pou-8cm.conferencia.json', 'resultados/malhas/pou-8cm-2.glb',
+    'resultados/malhas/pou-8cm.glb', 'resultados/malhas/pou-8cm.pecas.glb', 'resultados/malhas/pou-8cm.opcao0.vista-back.png', 'resultados/malhas/pou-8cm.conferencia.json', 'resultados/malhas/pou-8cm-2.glb',
     'resultados/projetos/pou-8cm-malha.json', 'resultados/projetos/pou-8cm-malha.md', 'resultados/projetos/pou-8cm-2-malha.json',
   ];
   for (const a of arquivos) {
@@ -32,7 +32,7 @@ test('nome do boneco a partir da receita', () => {
 test('info da malha: nota da conferência e IA usada', () => {
   const raiz = raizFalsa();
   try {
-    assert.deepEqual(infoMalha('pou-8cm-malha', raiz), { conferencia: { nota: 0.97, porPeca: { corpo: { nota: 0.95, mediaCm: 0.1 } } } });
+    assert.deepEqual(infoMalha('pou-8cm-malha', raiz), { conferencia: { nota: 0.97, porPeca: { corpo: { nota: 0.95, mediaCm: 0.1 } } }, malha: '/malhas/pou-8cm.pecas.glb' });
     registrarIA('pou-8cm', 'Gemini · teste', raiz);
     assert.equal(infoMalha('pou-8cm-malha', raiz).ia, 'Gemini · teste');
     assert.deepEqual(infoMalha('nao-existe-malha', raiz), {});
@@ -45,8 +45,8 @@ test('excluir apaga só os arquivos do boneco, não os de nome parecido', () => 
   const raiz = raizFalsa();
   try {
     const apagados = excluirBoneco('pou-8cm', raiz);
-    assert.equal(apagados.length, 11);
-    for (const a of ['fotos/pou-8cm-1.jpg', 'resultados/projetos/pou-8cm-malha.md', 'resultados/piloto/sam/pou-8cm-1', 'resultados/malhas/pou-8cm.glb']) {
+    assert.equal(apagados.length, 13);
+    for (const a of ['fotos/pou-8cm-1.jpg', 'resultados/malhas/pou-8cm.opcao0.vista-back.png', 'resultados/projetos/pou-8cm-malha.md', 'resultados/piloto/sam/pou-8cm-1', 'resultados/malhas/pou-8cm.glb']) {
       assert.ok(!existsSync(join(raiz, a)), `${a} devia ter sido apagado`);
     }
     for (const a of ['fotos/pou-8cm-2-1.jpg', 'resultados/visao/pou-8cm-2-malha.json', 'resultados/malhas/pou-8cm-2.glb', 'resultados/projetos/pou-8cm-2-malha.json']) {

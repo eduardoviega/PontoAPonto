@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_FOTOS = 5;
@@ -210,6 +211,7 @@ function mostrarResultado(p, fotos = [], info = {}) {
     : 'Montagem montada pelo código (sem IA).';
   $('receita').innerHTML = markdownParaHTML(p.markdown);
   desenharCena(p.previa);
+  carregarMalha(info.malha);
   $('etapa-resultado').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -246,6 +248,10 @@ $('btn-baixar').addEventListener('click', () => {
 /** Foto da prévia 3D vista da direção `dir` (a partir do centro), com fundo branco; `id` destaca uma peça. */
 function fotoDaPrevia(dir, id = null) {
   const { renderer, scene, camera, controles, grupo } = cena3d;
+  // O PDF mostra só a receita: a malha das fotos sai durante a captura e volta depois (mostrarCamada).
+  if (cena3d.malha) cena3d.malha.visible = false;
+  grupo.visible = true;
+  grupo.position.x = 0;
   destacar(id);
   const fundo = scene.background;
   scene.background = new THREE.Color(0xffffff);
@@ -310,6 +316,7 @@ $('btn-pdf').addEventListener('click', () => {
     h.after(fig);
   }
   destacar(null);
+  aplicarCamada(cena3d.camada ?? 'receita');
   camera.position.copy(pos);
   controles.target.copy(alvo);
   const fotos = (estado.fotos.length ? estado.fotos.map((f) => f.url) : estado.urlsFotos).map((u) => new URL(u, location.href).href);
@@ -734,7 +741,8 @@ const VISTAS = { frente: [0, 0.15, 2.8], lado: [2.8, 0.15, 0], costas: [0, 0.15,
 function mudarVista(nome) {
   if (!cena3d?.centro) return;
   const [x, y, z] = VISTAS[nome];
-  const { camera, controles, centro, raio } = cena3d;
+  const { camera, controles, centro } = cena3d;
+  const raio = cena3d.raio * (cena3d.raioExtra ?? 1);
   controles.target.copy(centro);
   camera.position.set(centro.x + x * raio, centro.y + y * raio, centro.z + z * raio);
   camera.updateProjectionMatrix();
@@ -753,6 +761,81 @@ function destacar(id) {
   });
   $('btn-mostrar-tudo').hidden = id === null;
 }
+
+// ---------------------------------------------------------------------------
+// Malha 3D das fotos (Hunyuan3D, separada em peças): ao lado ou por cima da receita, no mesmo lugar e em cm.
+// ---------------------------------------------------------------------------
+
+const LEGENDAS = {
+  receita: 'Prévia 3D calculada das próprias carreiras: arraste para girar, role para aproximar.',
+  malha: 'Malha 3D gerada das fotos (neste computador), colorida pelas peças que o código separou. É nela que as carreiras são medidas.',
+  juntas: 'Receita com a malha das fotos por cima, em linhas: onde as duas se afastam, a receita não seguiu a forma.',
+  lado: 'À esquerda a malha das fotos, à direita a receita calculada dela: arraste para girar as duas juntas.',
+};
+
+async function carregarMalha(url) {
+  if (cena3d.malha) {
+    cena3d.scene.remove(cena3d.malha);
+    cena3d.malha.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });
+    cena3d.malha = null;
+  }
+  $('camadas').hidden = !url;
+  mostrarCamada('receita');
+  if (!url) return;
+  const pedido = (cena3d.pedidoMalha = (cena3d.pedidoMalha ?? 0) + 1);
+  try {
+    const gltf = await new GLTFLoader().loadAsync(url);
+    if (pedido !== cena3d.pedidoMalha) return; // outra receita foi aberta enquanto carregava
+    const malha = gltf.scene;
+    // Duas aparências: cores das peças (sólida) e linhas cinza (para sobrepor à receita).
+    malha.traverse((o) => {
+      if (!o.isMesh) return;
+      o.userData.solido = new THREE.MeshStandardMaterial({ vertexColors: !!o.geometry.attributes.color, color: o.geometry.attributes.color ? 0xffffff : 0xbbbbbb, roughness: 0.8, side: THREE.DoubleSide });
+      o.userData.linhas = new THREE.MeshBasicMaterial({ color: 0x9fb4ff, wireframe: true, transparent: true, opacity: 0.35, depthWrite: false });
+      o.material = o.userData.solido;
+    });
+    malha.visible = false;
+    cena3d.scene.add(malha);
+    cena3d.malha = malha;
+  } catch (e) {
+    $('camadas').hidden = true;
+    console.warn('Malha das fotos não carregou:', e);
+  }
+}
+
+/** Mostra a receita, a malha das fotos ou as duas (sem mexer na câmera). */
+function aplicarCamada(camada) {
+  if (!cena3d) return;
+  cena3d.camada = camada;
+  const { grupo, malha } = cena3d;
+  for (const b of $('camadas').querySelectorAll('button')) b.classList.toggle('ativo', b.dataset.camada === camada);
+  $('legenda-3d').textContent = LEGENDAS[camada];
+  grupo.visible = camada !== 'malha';
+  grupo.position.x = 0;
+  if (malha) {
+    malha.visible = camada !== 'receita';
+    malha.position.x = 0;
+    malha.traverse((o) => { if (o.isMesh) o.material = camada === 'juntas' ? o.userData.linhas : o.userData.solido; });
+    if (camada === 'lado') {
+      // Afasta as duas pela largura do boneco (mais 30%), centradas no meio.
+      const largura = new THREE.Box3().setFromObject(grupo).getSize(new THREE.Vector3()).x;
+      malha.position.x = -largura * 0.65;
+      grupo.position.x = largura * 0.65;
+    }
+  }
+  // Lado a lado ocupa o dobro de largura: a câmera se afasta para caber.
+  cena3d.raioExtra = camada === 'lado' ? 1.9 : 1;
+}
+
+function mostrarCamada(camada) {
+  aplicarCamada(camada);
+  mudarVista('frente');
+}
+
+$('camadas').addEventListener('click', (e) => {
+  const c = e.target.dataset?.camada;
+  if (c) mostrarCamada(c);
+});
 
 document.querySelector('.vistas').addEventListener('click', (e) => {
   const v = e.target.dataset.vista;

@@ -15,6 +15,8 @@ export interface InfoMalha {
   conferencia?: Conferencia;
   /** Nome da IA que leu as fotos e marcou as peças (ex.: "Gemini · gemini-4-hydrogen (pago)"). */
   ia?: string;
+  /** URL da malha 3D das fotos, separada em peças (em cm, no mesmo lugar da prévia da receita). */
+  malha?: string;
 }
 
 /** Nome do boneco a partir do nome da receita ("pou-8cm-malha" → "pou-8cm"). */
@@ -28,6 +30,9 @@ const lerJSON = (arq: string): unknown => {
   }
 };
 
+/** Malha das fotos separada em peças (malha/pecas.py): cm, frente em +z, base da peça principal na origem. */
+export const arquivoMalha = (boneco: string, raiz: string): string => join(raiz, 'resultados', 'malhas', `${boneco}.pecas.glb`);
+
 export function infoMalha(nomeReceita: string, raiz: string): InfoMalha {
   const b = bonecoDaReceita(nomeReceita);
   const conf = lerJSON(join(raiz, 'resultados', 'malhas', `${b}.conferencia.json`)) as Conferencia | undefined;
@@ -35,6 +40,7 @@ export function infoMalha(nomeReceita: string, raiz: string): InfoMalha {
   return {
     ...(conf && typeof conf.nota === 'number' ? { conferencia: { nota: conf.nota, porPeca: conf.porPeca ?? {} } } : {}),
     ...(ia?.ia ? { ia: ia.ia } : {}),
+    ...(existsSync(arquivoMalha(b, raiz)) ? { malha: `/malhas/${b}.pecas.glb` } : {}),
   };
 }
 
@@ -54,11 +60,11 @@ export function excluirBoneco(boneco: string, raiz: string): string[] {
   const b = escaparRegex(boneco);
   const regras: [string, RegExp][] = [
     ['fotos', new RegExp(`^${b}-\\d+\\.\\w+$`)],
-    ['resultados/visao', new RegExp(`^${b}(-malha)?\\.[\\w.]+$`)],
-    ['resultados/piloto', new RegExp(`^${b}\\.[\\w.]+$`)],
+    ['resultados/visao', new RegExp(`^${b}(-malha)?\\.[\\w.-]+$`)],
+    ['resultados/piloto', new RegExp(`^${b}\\.[\\w.-]+$`)],
     ['resultados/piloto/mascaras', new RegExp(`^${b}-\\d+\\.png$`)],
     ['resultados/piloto/sam', new RegExp(`^${b}-\\d+$`)],
-    ['resultados/malhas', new RegExp(`^${b}\\.[\\w.]+$`)],
+    ['resultados/malhas', new RegExp(`^${b}\\.[\\w.-]+$`)],
     ['resultados/projetos', new RegExp(`^${b}-malha\\.(json|md)$`)],
   ];
   const apagados: string[] = [];
