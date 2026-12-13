@@ -812,8 +812,18 @@ async function carregarMalha(url) {
     // Duas aparências: cores das peças (sólida) e linhas cinza (para sobrepor à receita).
     malha.traverse((o) => {
       if (!o.isMesh) return;
-      o.userData.solido = new THREE.MeshStandardMaterial({ vertexColors: !!o.geometry.attributes.color, color: o.geometry.attributes.color ? 0xffffff : 0xbbbbbb, roughness: 0.8, side: THREE.DoubleSide });
-      o.userData.linhas = new THREE.MeshBasicMaterial({ color: 0x9fb4ff, wireframe: true, transparent: true, opacity: 0.35, depthWrite: false });
+      // O pecas.glb (trimesh) vem sem normais: sem elas a luz não age e a malha sai preta no fundo escuro.
+      if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+      // Cores das peças clareadas (mistura com branco) para contrastar com o fundo grafite.
+      const cor = o.geometry.attributes.color;
+      if (cor) {
+        for (let i = 0; i < cor.count; i++) {
+          cor.setXYZ(i, 0.45 + 0.55 * cor.getX(i), 0.45 + 0.55 * cor.getY(i), 0.45 + 0.55 * cor.getZ(i));
+        }
+        cor.needsUpdate = true;
+      }
+      o.userData.solido = new THREE.MeshStandardMaterial({ vertexColors: !!cor, color: cor ? 0xffffff : 0xe8dccb, roughness: 0.7, side: THREE.DoubleSide });
+      o.userData.linhas = new THREE.MeshBasicMaterial({ color: 0xf1e8da, wireframe: true, transparent: true, opacity: 0.28, depthWrite: false });
       o.material = o.userData.solido;
     });
     malha.visible = false;
