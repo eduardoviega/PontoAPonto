@@ -151,7 +151,7 @@ export function criarServidor(ia: ModeloIA | undefined) {
         return responder(res, 200, JSON.parse(await readFile(join(RAIZ, 'exemplos', 'urso.partes.json'), 'utf8')));
       }
       if (req.method === 'POST' && url.pathname === '/api/analisar') {
-        if (!ia) throw new ErroHTTP(503, 'A IA não está configurada no servidor (preencha GEMINI_API_KEY no .env e reinicie). Use o exemplo ou monte as partes à mão.');
+        if (!ia) throw new ErroHTTP(503, 'A IA não está configurada no servidor: o provedor do .env (AMIGURUMI_PROVEDOR) não tem chave. Corrija e reinicie.');
         const c = await lerJSON(req);
         const imagens = lerImagens(c);
         const altura = Number(c.alturaTotalCm);
@@ -176,7 +176,7 @@ export function criarServidor(ia: ModeloIA | undefined) {
         return responder(res, 200, { ...projeto, usouIA: usarIA });
       }
       if (req.method === 'POST' && url.pathname === '/api/revisar') {
-        if (!ia) throw new ErroHTTP(503, 'A revisão visual precisa da IA (preencha GEMINI_API_KEY no .env e reinicie).');
+        if (!ia) throw new ErroHTTP(503, 'A revisão visual precisa da IA: o provedor do .env (AMIGURUMI_PROVEDOR) não tem chave. Corrija e reinicie.');
         const c = await lerJSON(req);
         const v = validarAnalise(c.analise);
         if (!v.ok) throw new ErroHTTP(422, 'As partes têm problemas. Corrija e tente de novo.', v.erros);
@@ -211,7 +211,7 @@ export function criarServidor(ia: ModeloIA | undefined) {
       }
       // Alternativa "do zero": fotos novas → malha 3D → receita (roda em segundo plano; a tela acompanha).
       if (req.method === 'POST' && url.pathname === '/api/malha') {
-        if (!ia) throw new ErroHTTP(503, 'A IA não está configurada no servidor (preencha GEMINI_API_KEY no .env e reinicie).');
+        if (!ia) throw new ErroHTTP(503, 'A IA não está configurada no servidor: o provedor do .env (AMIGURUMI_PROVEDOR) não tem chave. Corrija e reinicie.');
         const c = await lerJSON(req);
         const imagens = lerImagens(c);
         try {
@@ -262,6 +262,6 @@ if (ehPrincipal(import.meta.url)) {
   });
   servidor.listen(porta, () => {
     console.log(`Amigurumi rodando em http://localhost:${porta}`);
-    console.log(ia ? `IA configurada: ${ia.nome}.` : 'Sem chave da API (GEMINI_API_KEY no .env): análise de foto desligada; partes livres usam o fallback.');
+    console.log(ia ? `IA configurada: ${ia.nome}.` : 'Sem IA: o provedor escolhido no .env (AMIGURUMI_PROVEDOR) não tem chave. A geração pela malha fica desligada.');
   });
 }

@@ -73,13 +73,17 @@ test('escolha do provedor pelas chaves do ambiente', async () => {
   const salvo = { ...process.env };
   try {
     for (const k of ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_PROFILE', 'AMIGURUMI_PROVEDOR']) delete process.env[k];
-    assert.equal(await modeloDoAmbiente({ arquivoEnv: null }), undefined);
+    // Padrão: o modelo local, mesmo com chaves de nuvem no ambiente (sem misturar provedores).
+    assert.match((await modeloDoAmbiente({ arquivoEnv: null }))!.nome!, /^Ollama · qwen2\.5vl:7b/);
     process.env.GEMINI_API_KEY = 'x';
-    assert.match((await modeloDoAmbiente({ arquivoEnv: null }))!.nome!, /^Gemini/);
     process.env.ANTHROPIC_API_KEY = 'y';
-    assert.match((await modeloDoAmbiente({ arquivoEnv: null }))!.nome!, /^Gemini/, 'Gemini tem preferência (gratuito)');
+    assert.match((await modeloDoAmbiente({ arquivoEnv: null }))!.nome!, /^Ollama/);
+    process.env.AMIGURUMI_PROVEDOR = 'gemini';
+    assert.match((await modeloDoAmbiente({ arquivoEnv: null }))!.nome!, /^Gemini/);
     process.env.AMIGURUMI_PROVEDOR = 'claude';
     assert.match((await modeloDoAmbiente({ arquivoEnv: null }))!.nome!, /^Claude/);
+    delete process.env.ANTHROPIC_API_KEY;
+    assert.equal(await modeloDoAmbiente({ arquivoEnv: null }), undefined, 'provedor escolhido sem chave: sem IA, não troca');
   } finally {
     process.env = salvo;
   }

@@ -48,7 +48,7 @@ export async function bonecoCompleto(nome: string, op: OpcoesBoneco = {}): Promi
   if (fotos.length < 3) avisar(`Atenção: só ${fotos.length} foto(s). Com frente, costas e os dois lados a malha 3D fica bem mais fiel.`);
   const altura = op.altura ?? alturaDoNome(nome, 15);
   const ia = op.semIA ? undefined : await modeloDoAmbiente();
-  if (!op.semIA && !ia) throw new Error('Sem chave de IA no .env (GEMINI_API_KEY). Use --sem-ia só se a visão e a segmentação já existirem.');
+  if (!op.semIA && !ia) throw new Error('Sem IA: o provedor escolhido no .env (AMIGURUMI_PROVEDOR) não tem chave. Use --sem-ia só se a visão e a segmentação já existirem.');
 
   // 1. Visão: o que é cada peça (nome, cor, detalhes) e a altura de verdade.
   const arqVisao = join('resultados/visao', `${nome}.partes.json`);

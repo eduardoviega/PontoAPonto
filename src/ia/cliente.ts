@@ -230,21 +230,26 @@ export function criarModeloClaude(opcoes: OpcoesClaude = {}): ModeloIA {
 }
 
 /**
- * IA real conforme as chaves no ambiente; `undefined` se não houver nenhuma
- * (o sistema segue só com primitivas e fallback).
- * Lê antes o .env da raiz do projeto. AMIGURUMI_PROVEDOR=gemini|claude força um provedor; sem ele, GEMINI_API_KEY tem preferência
- * (gratuito no plano Pro, ao contrário da API do Claude).
+ * IA conforme o .env da raiz do projeto. AMIGURUMI_PROVEDOR escolhe o provedor da rodada inteira, sem misturar:
+ * - ollama (padrão): modelo local (qwen2.5vl:7b), sem chave e sem cota;
+ * - gemini: precisa de GEMINI_API_KEY (com a reserva automática entre os modelos do Gemini);
+ * - claude: precisa de ANTHROPIC_API_KEY.
+ * `undefined` se o provedor escolhido não tem chave (o sistema segue sem IA onde der).
  */
 export async function modeloDoAmbiente(opcoes: { arquivoEnv?: string | null } = {}): Promise<ModeloIA | undefined> {
   // As chaves podem estar no .env da raiz do projeto (null = não ler o arquivo, usado nos testes).
   if (opcoes.arquivoEnv !== null) carregarEnv(opcoes.arquivoEnv ?? ARQUIVO_ENV);
   const env = process.env;
-  const forcado = env.AMIGURUMI_PROVEDOR?.toLowerCase();
+  const provedor = env.AMIGURUMI_PROVEDOR?.trim().toLowerCase() || 'ollama';
   const temGemini = !!(env.GEMINI_API_KEY || env.GOOGLE_API_KEY);
   const temClaude = !!(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_PROFILE);
   try {
-    if (forcado === 'claude' || (forcado !== 'gemini' && !temGemini && temClaude)) return temClaude ? criarModeloClaude() : undefined;
-    if (temGemini) {
+    if (provedor === 'ollama') {
+      const { criarModeloOllama } = await import('./ollama.ts');
+      return criarModeloOllama();
+    }
+    if (provedor === 'claude') return temClaude ? criarModeloClaude() : undefined;
+    if (provedor === 'gemini' && temGemini) {
       const { criarModeloGeminiComReserva } = await import('./gemini.ts');
       return criarModeloGeminiComReserva();
     }
