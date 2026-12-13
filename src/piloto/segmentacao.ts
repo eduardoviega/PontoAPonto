@@ -164,13 +164,16 @@ export function converterSegmentacao(valor: unknown): Segmentacao {
     })).filter((c) => c.id && c.pontos.length >= 3),
   }));
   // A IA às vezes contorna só as peças presas e esquece a principal. Sem ela, o resto do boneco ficaria com as
-  // peças presas (o braço engoliria o corpo). A principal passa a ser tudo o que não é de outra peça.
+  // peças presas (o braço engoliria o corpo). A principal passa a ser tudo o que não é de outra peça: a foto
+  // inteira, que o recorte do fundo limita ao boneco. O contorno do boneco dado pela mesma IA não serve: quando ela
+  // esquece o corpo, costuma errar também o contorno (no Pou, só em volta dos olhos), e a metade de baixo ficava
+  // sem peça.
   const raiz = partes.find((p) => !p.presaEm)?.id;
   if (raiz) {
     for (const f of fotos) {
       if (f.partes.some((c) => c.id === raiz)) continue;
       const tudo: Ponto[] = [[0, 0], [1000, 0], [1000, 1000], [0, 1000]];
-      f.partes.push({ id: raiz, copia: 0, inteira: true, pontos: f.boneco.length >= 3 ? f.boneco : tudo, aproximado: true });
+      f.partes.push({ id: raiz, copia: 0, inteira: true, pontos: tudo, aproximado: true });
     }
   }
   return { fotos, partes };

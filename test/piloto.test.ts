@@ -137,3 +137,15 @@ test('ondulação: perfil de ovo é 0; perfil com cintura é recusado pelo ajust
   const cintura = ondulacao([5.1, 6, 5.7, 5.7, 5.9, 5.5, 4.9, 3.5, 0]);
   assert.ok(cintura > 0.03, `cintura ${cintura}`);
 });
+
+test('peça principal esquecida pela IA vira a foto inteira, não o contorno do boneco (que pode estar errado)', () => {
+  // Pou pelo modelo lite: só os olhos contornados e o "boneco" só em volta deles (metade de cima).
+  const olho = [[400, 160], [500, 160], [500, 340], [400, 340]];
+  const seg = converterSegmentacao({
+    partes: [{ id: 'corpo', nome: 'Corpo', quantidade: 1, construcao: 'volta', presaEm: '' }, { id: 'olho', nome: 'Olho', quantidade: 2, construcao: 'volta', presaEm: 'corpo' }],
+    fotos: [{ indice: 1, vista: 'frente', boneco: [300, 160, 620, 160, 620, 340, 300, 340], partes: [{ id: 'olho', copia: 0, inteira: true, pontos: olho.flat() }], detalhes: [] }],
+  });
+  const corpo = seg.fotos[0]!.partes.find((p) => p.id === 'corpo')!;
+  assert.equal(corpo.aproximado, true);
+  assert.deepEqual(corpo.pontos, [[0, 0], [1000, 0], [1000, 1000], [0, 1000]]);
+});
