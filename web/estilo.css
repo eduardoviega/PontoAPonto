@@ -168,7 +168,7 @@ details li { font-size: .8rem; }
 .semelhanca .delta { color: var(--muted); font-size: .8rem; }
 
 /* Alternativa "do zero": gerar pela malha 3D */
-.bloco-malha { margin-top: 1rem; border-top: 1px solid var(--borda, #ddd); padding-top: .75rem; }
+.bloco-malha { margin-top: .5rem; }
 .bloco-malha summary { cursor: pointer; font-weight: 600; }
 .bloco-malha .dica { font-size: .9em; opacity: .85; }
 .bloco-malha input[type="text"] { width: 100%; }

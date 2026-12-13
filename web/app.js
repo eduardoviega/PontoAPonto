@@ -109,9 +109,7 @@ function desenharMiniaturas() {
   $('miniaturas').innerHTML = estado.fotos.map((f, i) =>
     `<li><img src="${f.url}" alt="Foto ${i + 1}"><span class="num">${i + 1}</span>` +
     `<button class="secundario" data-i="${i}" aria-label="Remover foto ${i + 1}">✕</button></li>`).join('');
-  $('btn-analisar').disabled = !estado.iaDisponivel || estado.fotos.length === 0;
   atualizarBotaoMalha();
-  $('btn-analisar').textContent = estado.fotos.length > 1 ? `Analisar ${estado.fotos.length} fotos` : 'Analisar foto';
 }
 
 $('miniaturas').addEventListener('click', (e) => {
@@ -126,35 +124,6 @@ const zona = $('soltar');
 zona.addEventListener('dragover', (e) => { e.preventDefault(); zona.classList.add('sobre'); });
 zona.addEventListener('dragleave', () => zona.classList.remove('sobre'));
 zona.addEventListener('drop', (e) => { e.preventDefault(); zona.classList.remove('sobre'); adicionarArquivos(e.dataTransfer.files); });
-
-$('btn-analisar').addEventListener('click', async () => {
-  const b = $('btn-analisar');
-  ocupado(b, true);
-  $('msg-foto').className = 'msg';
-  $('msg-foto').textContent = estado.fotos.length > 1 ? `Analisando ${estado.fotos.length} fotos… isso leva alguns segundos.` : 'Analisando a foto… isso leva alguns segundos.';
-  try {
-    const r = await api('/api/analisar', {
-      imagens: estado.fotos.map(({ base64, tipo }) => ({ base64, tipo })),
-      alturaTotalCm: Number($('altura').value), observacao: $('observacao').value,
-    });
-    const nDet = r.analise.detalhes?.length ?? 0;
-    const conf = r.conferencia?.feita
-      ? (r.conferencia.discordancias.length
-        ? ` O modelo de decisão discordou em: ${r.conferencia.discordancias.join(', ')}.`
-        : ' O modelo de decisão conferiu e concordou com todas.')
-      : r.conferencia ? ` (Conferência com o modelo de decisão indisponível: ${r.conferencia.motivo})` : '';
-    $('msg-foto').textContent = `Encontrei ${r.analise.partes.length} partes${nDet ? ` e ${nDet} detalhe(s)` : ''}` +
-      (r.tentativas > 1 ? ` (precisei de ${r.tentativas} tentativas).` : '.') + conf;
-    estado.nome = null; // fotos novas: sem segmentação salva para comparar
-    abrirAjuste(r.analise);
-    estado.bruta = r.bruta; // vai junto ao gerar a receita, para o diagnóstico por etapa
-  } catch (e) {
-    $('msg-foto').className = 'msg erro';
-    $('msg-foto').textContent = e.message;
-  } finally {
-    ocupado(b, false);
-  }
-});
 
 // Alternativa "do zero": as fotos viram malha 3D no servidor e as carreiras são medidas nela.
 function atualizarBotaoMalha() {
@@ -203,16 +172,6 @@ $('btn-malha').addEventListener('click', async () => {
     estado.malhaRodando = false;
     ocupado(b, false);
     atualizarBotaoMalha();
-  }
-});
-
-$('btn-exemplo').addEventListener('click', async () => {
-  try {
-    estado.nome = null;
-    abrirAjuste(await api('/api/exemplo'));
-  } catch (e) {
-    $('msg-foto').className = 'msg erro';
-    $('msg-foto').textContent = e.message;
   }
 });
 
@@ -479,7 +438,8 @@ let pedidoSemelhanca = 0;
 async function atualizarSemelhanca(alvo) {
   const caixa = $(alvo);
   const bloco = alvo === 'semelhanca-resultado' ? $('bloco-semelhanca') : caixa;
-  if (!estado.nome || !estado.analise) { bloco.hidden = true; return; }
+  // Receita medida na malha 3D: a conferência é a da malha (receita × malha); ajustar às fotos é do fluxo antigo.
+  if (!estado.nome || !estado.analise || estado.nome.endsWith('-malha')) { bloco.hidden = true; return; }
   const meu = ++pedidoSemelhanca;
   let r;
   try {
@@ -1189,7 +1149,4 @@ iniciar().then(async () => {
     }
     return;
   }
-  if (!new URLSearchParams(location.search).has('demo')) return;
-  abrirAjuste(await api('/api/exemplo'));
-  $('btn-gerar').click();
 });

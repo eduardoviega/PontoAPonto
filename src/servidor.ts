@@ -85,9 +85,12 @@ function lerImagens(c: Record<string, unknown>): Imagem[] {
   });
 }
 
-/** Um cartão por boneco: tem análise, tem receita salva, fotos e um resumo da validação. */
+/**
+ * Um cartão por boneco: tem análise, tem receita salva, fotos e um resumo da validação. Só os gerados pela malha 3D
+ * (<nome>-malha): a interface desta versão não tem mais o fluxo "Analisar foto".
+ */
 function listarSalvos() {
-  return listarAnalises().map(({ nome, arquivo }) => {
+  return listarAnalises().filter(({ nome }) => nome.endsWith('-malha')).map(({ nome, arquivo }) => {
     const analise = lerAnalise(arquivo);
     const p = lerProjetoSalvo(nome);
     const livres = analise.partes.filter((x) => x.tipo === 'livre').length;

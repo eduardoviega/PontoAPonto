@@ -49,24 +49,18 @@
         <div class="campos">
           <label for="altura">Altura do amigurumi pronto (cm)</label>
           <input id="altura" type="number" min="3" max="80" step="0.5" value="15">
-          <label for="observacao">Observação (opcional)</label>
-          <textarea id="observacao" rows="3" placeholder="Ex.: o chapéu é removível; as orelhas são caídas"></textarea>
-          <div class="acoes">
-            <button id="btn-analisar" class="primario" disabled>Analisar foto</button>
-            <button id="btn-exemplo" class="secundario">Usar o urso de exemplo</button>
-          </div>
-          <p class="msg" id="msg-foto" role="status"></p>
-          <details class="bloco-malha" id="bloco-malha">
-            <summary>Gerar pela malha 3D (mais fiel; alguns minutos)</summary>
-            <p class="dica">As fotos viram um modelo 3D neste computador e as carreiras são medidas nele. Use frente,
-              costas e os dois lados. São 3 consultas à IA (o que é cada peça, onde está em cada foto, a montagem).</p>
+          <div class="bloco-malha" id="bloco-malha">
+            <p class="dica">As fotos viram um modelo 3D neste computador e as carreiras são medidas nele (alguns
+              minutos). Use frente, costas e os dois lados. A IA dá nomes, cores e detalhes, marca as peças em cada
+              foto e escreve a montagem.</p>
             <label for="nome-malha">Nome do boneco (letras minúsculas, números e hífens)</label>
             <input id="nome-malha" type="text" placeholder="ex.: gato-12cm" pattern="[a-z0-9]+(-[a-z0-9]+)*">
             <div class="acoes">
               <button id="btn-malha" class="primario" disabled>Gerar pela malha 3D</button>
             </div>
             <ol class="progresso-malha" id="progresso-malha" aria-live="polite"></ol>
-          </details>
+          </div>
+          <p class="msg" id="msg-foto" role="status"></p>
         </div>
       </div>
     </section>
@@ -146,7 +140,7 @@
           <tbody id="tabela-diagnostico"></tbody>
         </table></div>
       </details>
-      <section class="diagnostico revisao" id="bloco-revisao" aria-labelledby="titulo-revisao">
+      <section class="diagnostico revisao" id="bloco-revisao" aria-labelledby="titulo-revisao" hidden>
         <h3 id="titulo-revisao">Revisão visual</h3>
         <p class="dica">A IA compara as fotos com o 3D (frente, lado e costas) e aponta o que está diferente, com a correção de cada campo.
           Nada muda sozinho: marque o que aplicar e a receita é gerada de novo. Gasta 1 chamada à IA.</p>
