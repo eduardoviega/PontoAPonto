@@ -75,7 +75,7 @@
       "quantidade": 2,
       "dimensoesCm": {
         "diametro": 1.7,
-        "altura": 3
+        "altura": 3.4
       },
       "posicao": {
         "presaEm": "corpo",
@@ -96,12 +96,12 @@
       "quantidade": 2,
       "dimensoesCm": {
         "diametro": 2.1,
-        "altura": 2.6
+        "altura": 3.2
       },
       "posicao": {
         "presaEm": "corpo",
         "local": "na base, para a frente (sentado)",
-        "alturaRel": 0.15,
+        "alturaRel": 0.28,
         "anguloGraus": 28,
         "direcao": "frente",
         "elevacaoGraus": -10

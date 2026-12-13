@@ -127,10 +127,11 @@ export function perfilDaReceita(r: Receita): [number, number][] {
   const carreiras = r.carreiras.filter((c) => c.n > 0);
   const raio = (pontos: number): number => pontos / ppc / (2 * Math.PI);
   const comecaComCorrentes = r.carreiras[0]?.n === 0;
-  const pts: [number, number][] = comecaComCorrentes ? [] : [[0, 0]];
+  // O oval começa na corrente, mas os pontos dos dois lados dela fecham o centro: a base não tem furo. O ponto da
+  // corrente fica no centro (mesma quantidade de pontos no perfil: a espinha medida casa carreira a carreira).
+  const pts: [number, number][] = [[0, 0]];
   let y = 0;
   let rAnterior = comecaComCorrentes ? raio(carreiras[0]?.total ?? 0) : 0;
-  if (comecaComCorrentes) pts.push([rAnterior, 0]);
   const lista = carreiras.slice(comecaComCorrentes ? 1 : 0);
   lista.forEach((c, i) => {
     const rc = raio(c.total);
@@ -568,8 +569,17 @@ function posicionar(p: Parte, destino?: PecaPrevia, mDestino?: Medida, peca?: Pe
       }
       peca.instancias.push({ origem: arred(somar(superficie, escalar(enc.d, 0.08))), eixo: arred(escalar(enc.d, -1)) });
     } else {
-      // Peça aberta (braço, bico, orelha): cresce de fora para dentro, com a abertura encostada no destino.
-      const origem = somar(superficie, escalar(d, m.altura * 0.9));
+      // Peça aberta (braço, bico, orelha): cresce de fora para dentro, com a abertura enfiada no destino. Inclinada
+      // (braço caído) ou presa onde o destino faz curva, a borda da abertura sairia da superfície e mostraria o oco:
+      // afunda 70% do raio dela e a abertura ganha uma tampa plana (no boneco, é a costura no destino).
+      const [rBorda, yBorda] = peca.perfil.at(-1) ?? [m.raio, m.altura];
+      if (k === 0 && rBorda > 0 && !peca.recorte) {
+        peca.perfil = [...peca.perfil, [0, yBorda]];
+        const ultimo = peca.segmentos.at(-1);
+        if (ultimo) ultimo.ate = peca.perfil.length - 1;
+      }
+      const afundar = Math.min(Math.max(m.altura * 0.1, rBorda * 0.7), m.altura * 0.45);
+      const origem = somar(superficie, escalar(d, m.altura - afundar));
       peca.instancias.push({ origem: arred(origem), eixo: arred(escalar(d, -1)) });
     }
   }
