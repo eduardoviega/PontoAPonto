@@ -1,7 +1,25 @@
 {
   "versao": 1,
-  "alturaTotalCm": 8,
+  "alturaTotalCm": 12,
   "partes": [
+    {
+      "id": "corpo",
+      "nome": "corpo",
+      "tipo": "primitiva",
+      "forma": "oval",
+      "cor": "creme",
+      "quantidade": 1,
+      "dimensoesCm": {
+        "comprimento": 6,
+        "largura": 5.6,
+        "altura": 5.2
+      },
+      "posicao": {
+        "presaEm": null,
+        "local": "peça principal, sentado"
+      },
+      "confianca": 1
+    },
     {
       "id": "cabeca",
       "nome": "cabeça",
@@ -21,8 +39,10 @@
         ]
       },
       "posicao": {
-        "presaEm": null,
-        "local": "peça principal: o ursinho da logo é só a cabeça"
+        "presaEm": "corpo",
+        "local": "em cima do corpo",
+        "alturaRel": 1,
+        "anguloGraus": 0
       },
       "confianca": 1
     },
@@ -43,6 +63,48 @@
         "alturaRel": 0.82,
         "anguloGraus": 48,
         "direcao": "superficie"
+      },
+      "confianca": 1
+    },
+    {
+      "id": "braco",
+      "nome": "braço",
+      "tipo": "primitiva",
+      "forma": "cilindro",
+      "cor": "creme",
+      "quantidade": 2,
+      "dimensoesCm": {
+        "diametro": 1.7,
+        "altura": 3
+      },
+      "posicao": {
+        "presaEm": "corpo",
+        "local": "laterais, logo abaixo da cabeça",
+        "alturaRel": 0.78,
+        "anguloGraus": 90,
+        "direcao": "fora",
+        "elevacaoGraus": -55
+      },
+      "confianca": 1
+    },
+    {
+      "id": "perna",
+      "nome": "perna",
+      "tipo": "primitiva",
+      "forma": "cilindro",
+      "cor": "creme",
+      "quantidade": 2,
+      "dimensoesCm": {
+        "diametro": 2.1,
+        "altura": 2.6
+      },
+      "posicao": {
+        "presaEm": "corpo",
+        "local": "na base, para a frente (sentado)",
+        "alturaRel": 0.15,
+        "anguloGraus": 28,
+        "direcao": "frente",
+        "elevacaoGraus": -10
       },
       "confianca": 1
     }
