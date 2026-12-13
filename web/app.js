@@ -325,7 +325,7 @@ $('btn-pdf').addEventListener('click', () => {
   janela.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)} · receita de amigurumi</title>
 <style>
   @page { size: A4; margin: 16mm 14mm; }
-  body { font-family: "Inter", "Segoe UI", Arial, sans-serif; color: #222; font-size: 10.5pt; line-height: 1.45; margin: 0; }
+  body { font-family: "IBM Plex Sans", "Segoe UI", Arial, sans-serif; color: #222; font-size: 10.5pt; line-height: 1.45; margin: 0; }
   header { border-bottom: 2px dashed #c882fd; padding-bottom: 8px; margin-bottom: 12px; display: flex; align-items: center; gap: 12px; }
   header .logo { width: 15mm; height: 15mm; }
   header h1 { font-size: 20pt; margin: 0; color: #4a1080; }
@@ -338,6 +338,10 @@ $('btn-pdf').addEventListener('click', () => {
   .grade.vistas img { object-fit: contain; }
   figcaption { text-align: center; font-size: 8.5pt; color: #666; }
   .capa { page-break-after: always; }
+  h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; }
+  .receita ul.carreiras { list-style: none; padding-left: 0; font-family: "IBM Plex Mono", Consolas, monospace; font-size: 9pt; }
+  .receita ul.carreiras li { display: grid; grid-template-columns: 22mm 1fr auto; gap: 3mm; border-bottom: 1px dotted #ddd; padding: 1px 0; }
+  .receita ul.carreiras .total { color: #4a1080; }
   .receita h1 { display: none; }
   .receita h2 { font-size: 13pt; color: #4a1080; border-bottom: 1px solid #e6d2fb; padding-bottom: 2px; margin: 16px 0 6px; }
   .receita h3 { font-size: 11.5pt; margin: 14px 0 4px; page-break-after: avoid; }
@@ -371,10 +375,15 @@ function markdownParaHTML(md) {
   const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/_(.+?)_/g, '<em>$1</em>');
   const html = [];
   let lista = null;
-  const fechar = () => { if (lista) { html.push(`</${lista}>`); lista = null; } };
+  const fechar = () => { if (lista) { html.push(`</${lista === 'carreiras' ? 'ul' : lista}>`); lista = null; } };
   for (const linha of md.split('\n')) {
     let m;
     if ((m = linha.match(/^(#{1,3}) (.*)/))) { fechar(); html.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); }
+    // Carreira da receita: três colunas (carreira · pontos · total), como num caderno de padrões.
+    else if ((m = linha.match(/^- \*\*(Carreira[^*]*?):?\*\* (.*?)(?: (\[\d+\]))?$/))) {
+      if (lista !== 'carreiras') { fechar(); html.push('<ul class="carreiras">'); lista = 'carreiras'; }
+      html.push(`<li><strong>${esc(m[1])}</strong> <span>${inline(m[2])}</span> <span class="total">${m[3] ?? ''}</span></li>`);
+    }
     else if ((m = linha.match(/^- (.*)/))) { if (lista !== 'ul') { fechar(); html.push('<ul>'); lista = 'ul'; } html.push(`<li>${inline(m[1])}</li>`); }
     else if ((m = linha.match(/^\d+\. (.*)/))) { if (lista !== 'ol') { fechar(); html.push('<ol>'); lista = 'ol'; } html.push(`<li>${inline(m[1])}</li>`); }
     else if ((m = linha.match(/^> (.*)/))) { fechar(); html.push(`<blockquote>${inline(m[1])}</blockquote>`); }
