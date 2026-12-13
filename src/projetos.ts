@@ -25,8 +25,11 @@ export const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const PASTA_PROJETOS = join(RAIZ, 'resultados', 'projetos');
 export const PASTA_FOTOS = join(RAIZ, 'fotos');
 const FONTES_ANALISES = [join(RAIZ, 'exemplos'), join(RAIZ, 'resultados', 'visao')];
-/** Exemplos internos que não entram em "Resultados salvos" nem no comparativo (o urso serve aos testes e ao ?demo). */
-const OCULTOS = new Set(['urso']);
+/**
+ * Exemplos internos que não entram em "Resultados salvos" (o urso serve aos testes e ao ?demo; o coelho, feito à mão
+ * sem fotos, serve ao comparativo e aos testes). O comparativo recebe os arquivos pelo caminho e continua com eles.
+ */
+const OCULTOS = new Set(['urso', 'coelho']);
 
 export interface ProjetoSalvo {
   nome: string;
