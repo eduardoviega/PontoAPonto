@@ -326,10 +326,11 @@ $('btn-pdf').addEventListener('click', () => {
 <style>
   @page { size: A4; margin: 16mm 14mm; }
   body { font-family: "Inter", "Segoe UI", Arial, sans-serif; color: #222; font-size: 10.5pt; line-height: 1.45; margin: 0; }
-  header { border-bottom: 2px solid #b5487a; padding-bottom: 6px; margin-bottom: 12px; }
-  header h1 { font-size: 20pt; margin: 0; color: #7a2d55; }
+  header { border-bottom: 2px dashed #c882fd; padding-bottom: 8px; margin-bottom: 12px; display: flex; align-items: center; gap: 12px; }
+  header .logo { width: 15mm; height: 15mm; }
+  header h1 { font-size: 20pt; margin: 0; color: #4a1080; }
   header p { margin: 2px 0 0; color: #666; font-size: 9pt; }
-  h2.secao { font-size: 12pt; color: #7a2d55; margin: 14px 0 6px; }
+  h2.secao { font-size: 12pt; color: #4a1080; margin: 14px 0 6px; }
   .grade { display: grid; gap: 6px; }
   .grade.fotos { grid-template-columns: repeat(${Math.min(5, Math.max(1, fotos.length))}, 1fr); }
   .grade.vistas { grid-template-columns: repeat(4, 1fr); }
@@ -338,18 +339,18 @@ $('btn-pdf').addEventListener('click', () => {
   figcaption { text-align: center; font-size: 8.5pt; color: #666; }
   .capa { page-break-after: always; }
   .receita h1 { display: none; }
-  .receita h2 { font-size: 13pt; color: #7a2d55; border-bottom: 1px solid #e3c7d5; padding-bottom: 2px; margin: 16px 0 6px; }
+  .receita h2 { font-size: 13pt; color: #4a1080; border-bottom: 1px solid #e6d2fb; padding-bottom: 2px; margin: 16px 0 6px; }
   .receita h3 { font-size: 11.5pt; margin: 14px 0 4px; page-break-after: avoid; }
   .receita ul { margin: 4px 0; padding-left: 18px; }
   .receita li { margin: 1px 0; }
-  .receita blockquote { margin: 6px 0; padding: 4px 10px; border-left: 3px solid #e3c7d5; color: #555; }
+  .receita blockquote { margin: 6px 0; padding: 4px 10px; border-left: 3px solid #e6d2fb; color: #555; }
   figure.peca { float: right; width: 34mm; margin: 0 0 6px 10px; }
   figure.peca img { width: 100%; border: 1px solid #ddd; border-radius: 4px; }
   .receita h3 + figure.peca + * { margin-top: 0; }
   footer { margin-top: 18px; font-size: 8pt; color: #888; text-align: center; }
 </style></head><body>
 <section class="capa">
-  <header><h1>${esc(titulo)}</h1><p>Receita de amigurumi · Ponto a Ponto · ${hoje}</p></header>
+  <header><img class="logo" src="${new URL('img/logo-claro.png', location.href).href}" alt=""><div><h1>${esc(titulo)}</h1><p>Receita de amigurumi · Ponto a Ponto · ${hoje}</p></div></header>
   ${fotos.length ? `<h2 class="secao">Fotos do boneco</h2><div class="grade fotos">${fotos.map((u, i) => `<figure><img src="${esc(u)}" alt="Foto ${i + 1}"></figure>`).join('')}</div>` : ''}
   <h2 class="secao">Prévia 3D calculada da receita</h2>
   <div class="grade vistas">${vistas.map((v) => `<figure><img src="${v.url}" alt="Prévia 3D: ${v.nome}"><figcaption>${v.nome}</figcaption></figure>`).join('')}</div>
