@@ -64,8 +64,8 @@ export function lerAnalise(arquivo: string): AnalisePartes {
 /** Fotos do boneco em fotos/ (mesmo agrupamento do lote), como caminhos relativos. */
 export function fotosDoBoneco(nome: string): string[] {
   if (!existsSync(PASTA_FOTOS)) return [];
-  // Versão medida pelo piloto ("<boneco>-medido") usa as fotos do boneco original.
-  const original = nome.replace(/-medido$/, '');
+  // Versão medida pelo piloto ("<boneco>-medido") ou na malha 3D ("<boneco>-malha") usa as fotos do boneco original.
+  const original = nome.replace(/-(medido|malha)$/, '');
   const b = listarBonecos(PASTA_FOTOS).bonecos.find((x) => x.nome === original);
   return b ? b.arquivos.map((f) => relative(PASTA_FOTOS, f).replace(/\\/g, '/')) : [];
 }
@@ -87,6 +87,8 @@ export function lerProjetoSalvo(nome: string, pasta: string = PASTA_PROJETOS): P
   const arquivo = join(pasta, `${nome}.json`);
   if (!existsSync(arquivo)) return undefined;
   const salvo = JSON.parse(readFileSync(arquivo, 'utf8')) as ProjetoSalvo;
+  // Projetos da malha salvos antes de fotosDoBoneco reconhecer "-malha" vieram sem fotos.
+  if (!salvo.fotos?.length) salvo.fotos = fotosDoBoneco(nome);
   // A prévia 3D é recalculada das receitas salvas: melhorias na prévia valem para projetos antigos, sem chamar a IA.
   // Projeto medido na malha 3D (peças com encaixes) não: a prévia salva já tem os acertos medidos (aplique e
   // detalhes colados no corpo, peça achatada presa pelo encaixe), que montarPrevia sozinho não refaz.

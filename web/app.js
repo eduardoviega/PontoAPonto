@@ -593,6 +593,125 @@ $('btn-baixar').addEventListener('click', () => {
   URL.revokeObjectURL(a.href);
 });
 
+// ---------------------------------------------------------------------------
+// PDF: página de impressão com as fotos, vistas do 3D e cada peça destacada; o navegador salva como PDF.
+// ---------------------------------------------------------------------------
+
+/** Foto da prévia 3D vista da direção `dir` (a partir do centro), com fundo branco; `id` destaca uma peça. */
+function fotoDaPrevia(dir, id = null) {
+  const { renderer, scene, camera, controles, grupo } = cena3d;
+  destacar(id);
+  const fundo = scene.background;
+  scene.background = new THREE.Color(0xffffff);
+  const d = new THREE.Vector3(...dir).normalize();
+  // Imagem quadrada de tamanho fixo (a tela da prévia é larga e mudaria o enquadramento); depois volta ao normal.
+  const tamanho = renderer.getSize(new THREE.Vector2()), aspecto = camera.aspect, razao = renderer.getPixelRatio();
+  renderer.setPixelRatio(1);
+  renderer.setSize(900, 900, false);
+  camera.aspect = 1;
+  // Enquadra o boneco inteiro: a esfera que o envolve cabe na abertura da câmera, com 6% de margem.
+  const esfera = new THREE.Box3().setFromObject(grupo).getBoundingSphere(new THREE.Sphere());
+  controles.target.copy(esfera.center);
+  camera.position.copy(esfera.center).addScaledVector(d, (esfera.radius / Math.sin((camera.fov * Math.PI) / 360)) * 1.06);
+  camera.lookAt(esfera.center);
+  camera.updateProjectionMatrix();
+  renderer.render(scene, camera);
+  const url = renderer.domElement.toDataURL('image/jpeg', 0.9);
+  scene.background = fundo;
+  renderer.setPixelRatio(razao);
+  renderer.setSize(tamanho.x, tamanho.y);
+  camera.aspect = aspecto;
+  camera.updateProjectionMatrix();
+  return url;
+}
+
+/** Direção de onde a peça aparece melhor: do centro do boneco para o centro da peça (na horizontal). */
+function direcaoDaPeca(id) {
+  const caixa = new THREE.Box3();
+  cena3d.grupo.traverse((o) => { if (o.isMesh && o.userData.id === id) caixa.expandByObject(o); });
+  if (caixa.isEmpty()) return null;
+  const c = caixa.getCenter(new THREE.Vector3()).sub(cena3d.centro);
+  c.y = 0;
+  return c.length() < 0.15 * cena3d.raio ? [0, 0.15, 1] : [c.x / c.length(), 0.25, c.z / c.length()];
+}
+
+$('btn-pdf').addEventListener('click', () => {
+  const p = estado.projeto;
+  if (!p || !cena3d?.centro) return;
+  // A janela abre já no clique (senão o navegador bloqueia) e recebe a página pronta.
+  const janela = window.open('', '_blank');
+  if (!janela) {
+    alert('O navegador bloqueou a janela do PDF. Permita pop-ups para este endereço e tente de novo.');
+    return;
+  }
+  const { camera, controles } = cena3d;
+  const pos = camera.position.clone(), alvo = controles.target.clone();
+  const vistas = [['Frente', [0, 0.15, 1]], ['Lado', [1, 0.15, 0]], ['Costas', [0, 0.15, -1]], ['Cima', [0, 1, 0.01]]]
+    .map(([nome, dir]) => ({ nome, url: fotoDaPrevia(dir) }));
+  // Receita com a imagem de cada peça (destacada no 3D) logo abaixo do título dela.
+  const receita = document.createElement('div');
+  receita.innerHTML = markdownParaHTML(p.markdown);
+  const partes = estado.analise?.partes ?? [];
+  for (const h of receita.querySelectorAll('h3')) {
+    // Título da peça: "Olho (faça 2)" → "olho".
+    const titulo = h.textContent.replace(/\s*\(faça \d+\)\s*$/i, '').trim().toLowerCase();
+    const parte = partes.find((x) => x.nome.trim().toLowerCase() === titulo);
+    const dir = parte && direcaoDaPeca(parte.id);
+    if (!dir) continue;
+    const fig = document.createElement('figure');
+    fig.className = 'peca';
+    fig.innerHTML = `<img src="${fotoDaPrevia(dir, parte.id)}" alt="${esc(parte.nome)} destacada na prévia 3D">`;
+    h.after(fig);
+  }
+  destacar(null);
+  camera.position.copy(pos);
+  controles.target.copy(alvo);
+  const fotos = (estado.fotos.length ? estado.fotos.map((f) => f.url) : estado.urlsFotos).map((u) => new URL(u, location.href).href);
+  const titulo = (p.markdown.match(/^# (.+)$/m)?.[1] ?? 'Receita de amigurumi').replace(/\s*\(medido na malha 3D\)/, '');
+  const hoje = new Date().toLocaleDateString('pt-BR');
+  janela.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)} · receita de amigurumi</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm; }
+  body { font-family: "Inter", "Segoe UI", Arial, sans-serif; color: #222; font-size: 10.5pt; line-height: 1.45; margin: 0; }
+  header { border-bottom: 2px solid #b5487a; padding-bottom: 6px; margin-bottom: 12px; }
+  header h1 { font-size: 20pt; margin: 0; color: #7a2d55; }
+  header p { margin: 2px 0 0; color: #666; font-size: 9pt; }
+  h2.secao { font-size: 12pt; color: #7a2d55; margin: 14px 0 6px; }
+  .grade { display: grid; gap: 6px; }
+  .grade.fotos { grid-template-columns: repeat(${Math.min(5, Math.max(1, fotos.length))}, 1fr); }
+  .grade.vistas { grid-template-columns: repeat(4, 1fr); }
+  .grade img { width: 100%; aspect-ratio: 1; object-fit: cover; border: 1px solid #ddd; border-radius: 4px; }
+  .grade.vistas img { object-fit: contain; }
+  figcaption { text-align: center; font-size: 8.5pt; color: #666; }
+  .capa { page-break-after: always; }
+  .receita h1 { display: none; }
+  .receita h2 { font-size: 13pt; color: #7a2d55; border-bottom: 1px solid #e3c7d5; padding-bottom: 2px; margin: 16px 0 6px; }
+  .receita h3 { font-size: 11.5pt; margin: 14px 0 4px; page-break-after: avoid; }
+  .receita ul { margin: 4px 0; padding-left: 18px; }
+  .receita li { margin: 1px 0; }
+  .receita blockquote { margin: 6px 0; padding: 4px 10px; border-left: 3px solid #e3c7d5; color: #555; }
+  figure.peca { float: right; width: 34mm; margin: 0 0 6px 10px; }
+  figure.peca img { width: 100%; border: 1px solid #ddd; border-radius: 4px; }
+  .receita h3 + figure.peca + * { margin-top: 0; }
+  footer { margin-top: 18px; font-size: 8pt; color: #888; text-align: center; }
+</style></head><body>
+<section class="capa">
+  <header><h1>${esc(titulo)}</h1><p>Receita de amigurumi · Ponto a Ponto · ${hoje}</p></header>
+  ${fotos.length ? `<h2 class="secao">Fotos do boneco</h2><div class="grade fotos">${fotos.map((u, i) => `<figure><img src="${esc(u)}" alt="Foto ${i + 1}"></figure>`).join('')}</div>` : ''}
+  <h2 class="secao">Prévia 3D calculada da receita</h2>
+  <div class="grade vistas">${vistas.map((v) => `<figure><img src="${v.url}" alt="Prévia 3D: ${v.nome}"><figcaption>${v.nome}</figcaption></figure>`).join('')}</div>
+</section>
+<article class="receita">${receita.innerHTML}</article>
+<footer>Gerado pelo Ponto a Ponto: a IA interpreta a foto, o código confere cada carreira.</footer>
+<script>
+  // Espera as imagens carregarem e abre a janela de impressão ("Salvar como PDF").
+  Promise.all([...document.images].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })))
+    .then(() => setTimeout(() => print(), 200));
+<\/script>
+</body></html>`);
+  janela.document.close();
+});
+
 /** Markdown mínimo (o que a receita usa): títulos, listas, citações, negrito e itálico. */
 function markdownParaHTML(md) {
   const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/_(.+?)_/g, '<em>$1</em>');
