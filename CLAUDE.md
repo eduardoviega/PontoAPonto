@@ -23,8 +23,8 @@ Ponta a ponta: `npm run boneco <nome>` (`src/zero/completo.ts`) ou o botão "Ger
 A abordagem "só prompt" entra apenas como comparação na apresentação. Do fluxo antigo (Junção B: IA dá as medidas,
 tela de ajuste, partes livres escritas pela IA) ficaram o gerador, o validador, a montagem e as partes livres, que a
 malha ainda usa; as rotas, a revisão visual, o ajuste às fotos, o comparativo e a CLI foram removidos em 13/12/2026.
-Exemplos feitos à mão (`exemplos/urso`, `exemplos/coelho`, com olhos e bordados) aparecem na interface, calculados
-na hora sem IA (`GET /api/exemplos`).
+O exemplo feito à mão (`exemplos/ursinho`, o ursinho da logo: cabeça em perfil, orelhas achatadas, olhos e bordados)
+aparece na interface, calculado na hora sem IA (`GET /api/exemplos`); o urso dos testes fica em `test/dados/`.
 
 ## Decisões técnicas
 - TypeScript em tudo, Node ≥ 22.6 rodando `.ts` direto (`--experimental-strip-types`). Só sintaxe apagável

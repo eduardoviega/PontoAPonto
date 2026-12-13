@@ -9,11 +9,7 @@ import { SCHEMA_ANALISE } from '../src/schema-partes.ts';
 import type { AnalisePartes, Carreira, ParteLivre } from '../src/tipos.ts';
 import { IAFalsa, recusa } from './ia-falsa.ts';
 
-/** O urso de exemplo só com as partes: estes testes conferem a conversão das partes (os detalhes têm testes próprios). */
-const urso = (): AnalisePartes => {
-  const { detalhes: _detalhes, ...a } = JSON.parse(readFileSync('exemplos/urso.partes.json', 'utf8')) as AnalisePartes;
-  return a;
-};
+const urso = (): AnalisePartes => JSON.parse(readFileSync('test/dados/urso.partes.json', 'utf8'));
 
 /** Converte uma análise interna (cm) para o formato que a IA de visão escreve (mm inteiros, %). */
 const respostaIA = (a: AnalisePartes) => ({

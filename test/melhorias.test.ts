@@ -24,7 +24,7 @@ import { carregarTecnicas, escolherTecnicas, lerTecnica } from '../src/tecnicas.
 import type { AnalisePartes, Carreira, Detalhe, ParteLivre, PartePrimitiva } from '../src/tipos.ts';
 import { IAFalsa } from './ia-falsa.ts';
 
-const urso = (): AnalisePartes => JSON.parse(readFileSync('exemplos/urso.partes.json', 'utf8'));
+const urso = (): AnalisePartes => JSON.parse(readFileSync('test/dados/urso.partes.json', 'utf8'));
 const img = [{ base64: 'AAAA', tipo: 'image/png' as const }];
 
 const respostaVisao = {

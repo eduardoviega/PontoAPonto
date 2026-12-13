@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SCHEMA_ANALISE, validarAnalise } from '../src/schema-partes.ts';
 
-const exemplo = (): any => JSON.parse(readFileSync(new URL('../exemplos/urso.partes.json', import.meta.url), 'utf8'));
+const exemplo = (): any => JSON.parse(readFileSync(new URL('./dados/urso.partes.json', import.meta.url), 'utf8'));
 
 const erros = (dado: unknown): string[] => {
   const r = validarAnalise(dado);

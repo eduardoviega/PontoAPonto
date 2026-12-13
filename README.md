@@ -40,7 +40,7 @@ Na interface:
 5. **Baixar PDF** abre a impressão (escolha "Salvar como PDF"): fotos, quatro vistas do 3D, cada peça destacada
    ao lado da sua receita e a montagem. Também há "Copiar markdown" e "Baixar .md".
 
-A seção **Exemplos** mostra um urso e um coelho descritos à mão (`exemplos/*.partes.json`, sem fotos nem malha):
+A seção **Exemplos** mostra o ursinho da logo, descrito à mão (`exemplos/ursinho.partes.json`, sem fotos nem malha):
 a receita é calculada na hora, só pelo gerador e pelo validador, sem IA e sem cota.
 
 Os resultados ficam salvos e abrem sem chamar a IA. **Excluir** apaga tudo de um boneco (fotos, leitura, malha e
@@ -166,7 +166,8 @@ Tensão padrão: 3 pontos/cm, 0,35 cm por carreira.
 | `src/montagem.ts`, `src/texto.ts` | Montagem e receita em markdown |
 | `src/previa.ts` | Prévia 3D calculada das carreiras |
 | `src/servidor.ts` | Backend (`node:http`): status, geração, progresso, salvos, exclusão, exemplos, malha, fotos |
-| `exemplos/` | Urso e coelho descritos à mão (sem fotos), mostrados na interface e usados nos testes |
+| `exemplos/` | O ursinho da logo descrito à mão (sem fotos), mostrado na interface |
+| `test/dados/` | Urso usado só nos testes |
 | `web/` | Interface (three.js): fotos, progresso, receita, prévia 3D com a malha, PDF |
 
 ## Licenças e limites

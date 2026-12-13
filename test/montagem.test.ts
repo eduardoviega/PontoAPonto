@@ -8,7 +8,7 @@ import { gerarProjeto } from '../src/pipeline.ts';
 import type { AnalisePartes, Parte } from '../src/tipos.ts';
 import { IAFalsa } from './ia-falsa.ts';
 
-const urso = (): AnalisePartes => JSON.parse(readFileSync('exemplos/urso.partes.json', 'utf8'));
+const urso = (): AnalisePartes => JSON.parse(readFileSync('test/dados/urso.partes.json', 'utf8'));
 const receitasDe = (a: AnalisePartes) => a.partes.map((p) => (p.tipo === 'primitiva' ? gerarParte(p) : gerarFallback(p)));
 
 // --- Montagem -----------------------------------------------------------------
@@ -106,10 +106,7 @@ test('pipeline com IA: partes livres pela IA, montagem revisada, uso somado', as
     return { passos: [] }; // montagem: resposta inválida → mantém o texto-base
   });
   const vistos: string[] = [];
-  // Focinho aberto, como a IA falsa responde (no exemplo ele é fechado, para o nariz bordado aparecer no 3D).
-  const a = urso();
-  a.partes = a.partes.map((x) => (x.id === 'focinho' && x.tipo === 'livre' ? { ...x, aberto: true } : x));
-  const p = await gerarProjeto(a, { ia, aoTerminarParte: (r) => vistos.push(r.parteId) });
+  const p = await gerarProjeto(urso(), { ia, aoTerminarParte: (r) => vistos.push(r.parteId) });
   assert.deepEqual(p.relatorio.filter((r) => r.tipo === 'livre').map((r) => r.origem), ['ia', 'ia']);
   assert.ok(p.relatorio.every((r) => r.erros.length === 0));
   assert.equal(p.uso.chamadas, 3);

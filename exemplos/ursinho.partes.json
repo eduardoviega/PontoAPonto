@@ -1,0 +1,99 @@
+{
+  "versao": 1,
+  "alturaTotalCm": 8,
+  "partes": [
+    {
+      "id": "cabeca",
+      "nome": "cabeça",
+      "tipo": "primitiva",
+      "forma": "perfil",
+      "cor": "creme",
+      "quantidade": 1,
+      "dimensoesCm": {
+        "altura": 7,
+        "perfil": [
+          4.4,
+          7,
+          7.6,
+          7.6,
+          6.8,
+          4.4
+        ]
+      },
+      "posicao": {
+        "presaEm": null,
+        "local": "peça principal: o ursinho da logo é só a cabeça"
+      },
+      "confianca": 1
+    },
+    {
+      "id": "orelha",
+      "nome": "orelha",
+      "tipo": "primitiva",
+      "forma": "esfera",
+      "cor": "creme",
+      "quantidade": 2,
+      "achatada": true,
+      "dimensoesCm": {
+        "diametro": 2.3
+      },
+      "posicao": {
+        "presaEm": "cabeca",
+        "local": "no alto, uma de cada lado",
+        "alturaRel": 0.82,
+        "anguloGraus": 48,
+        "direcao": "superficie"
+      },
+      "confianca": 1
+    }
+  ],
+  "detalhes": [
+    {
+      "id": "olhos",
+      "nome": "olhos",
+      "material": "olho-de-seguranca",
+      "cor": "preto",
+      "quantidade": 2,
+      "tamanhoCm": 0.8,
+      "forma": "circulo",
+      "posicao": {
+        "presaEm": "cabeca",
+        "local": "frente, um pouco abaixo do meio",
+        "alturaRel": 0.45,
+        "anguloGraus": 24
+      }
+    },
+    {
+      "id": "nariz",
+      "nome": "nariz",
+      "material": "bordado",
+      "cor": "preto",
+      "quantidade": 1,
+      "tamanhoCm": 0.6,
+      "forma": "oval",
+      "larguraCm": 0.4,
+      "posicao": {
+        "presaEm": "cabeca",
+        "local": "frente, entre os olhos e um pouco abaixo",
+        "alturaRel": 0.36,
+        "anguloGraus": 0
+      }
+    },
+    {
+      "id": "boca",
+      "nome": "boca",
+      "material": "bordado",
+      "cor": "preto",
+      "quantidade": 1,
+      "tamanhoCm": 0.8,
+      "forma": "arco",
+      "larguraCm": 0.1,
+      "posicao": {
+        "presaEm": "cabeca",
+        "local": "logo abaixo do nariz",
+        "alturaRel": 0.29,
+        "anguloGraus": 0
+      }
+    }
+  ]
+}
