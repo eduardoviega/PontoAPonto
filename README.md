@@ -74,6 +74,44 @@ modelo da fila quando a cota acaba (uso em `resultados/.cota-gemini.json`). Na c
 conteúdo enviado; não envie fotos pessoais. O modelo local libera a placa de vídeo depois de cada pedido, para a
 malha 3D poder usá-la.
 
+## O que roda neste computador
+
+Só a leitura das fotos e o texto da montagem podem sair do computador (e só com o Gemini). Todo o resto roda
+localmente:
+
+| Parte | Onde roda | Ferramenta |
+|---|---|---|
+| Malha 3D das fotos | placa de vídeo (CUDA, ~6 GB; testado numa RTX 3060 Ti de 8 GB), alguns minutos por boneco | Hunyuan3D-2mv turbo |
+| Recorte do boneco e das peças | processador | rembg (isnet-general-use) e SAM (vit_b, ONNX) |
+| Peças na malha, carreiras, conferência | processador | trimesh, potpourri3d (distância pela superfície), numpy |
+| Gerador, validador, receita, prévia, servidor | processador | Node (TypeScript) |
+| IA, se escolhida a local | placa de vídeo, ~2 min por pedido | Ollama com `qwen2.5vl:7b` (libera a placa depois de cada pedido) |
+
+### Instalar a parte local
+
+O que fica **fora do git** e precisa existir na pasta do projeto:
+
+| Caminho | O que é | Como recriar |
+|---|---|---|
+| `.venv-3d/` | Python 3.11 com PyTorch (CUDA 12.4) e as bibliotecas da malha | `bash scripts/instalar-local.sh` |
+| `ferramentas/Hunyuan3D-2/` | código do Hunyuan3D-2 | o mesmo script (git clone) |
+| `ferramentas/modelos/` | pesos do Hunyuan3D-2mv turbo e do VAE (~5 GB) | o mesmo script (Hugging Face) |
+| `.env` | chave do Gemini e escolhas de provedor | copiar `.env.example` e preencher |
+| `fotos/`, `resultados/` | fotos enviadas, malhas, leituras e receitas salvas | gerados pelo uso; faça cópia se forem importantes |
+
+```bash
+npm install
+python -m pip install --user uv        # se ainda não tiver o uv
+bash scripts/instalar-local.sh         # ~8 GB de download; pode rodar de novo, reaproveita o que já existe
+```
+
+Os modelos do recorte e do SAM o rembg baixa sozinho no primeiro uso (em `~/.u2net`).
+
+**IA local (opcional):** instale o Ollama (`winget install Ollama.Ollama`), baixe o modelo de visão
+(`ollama pull qwen2.5vl:7b`, ~6 GB) e escolha "Local" na interface (ou `AMIGURUMI_PROVEDOR=ollama` no `.env`).
+Nada sai do computador, sem chave e sem cota; em troca, cada pedido leva ~2 minutos e a leitura é menos precisa
+que a do Gemini (no teste, o corpo de um boneco em forma de gota foi lido como esfera).
+
 ## Como as carreiras são medidas
 
 1. **Malha** (`malha/gerar.py`): Hunyuan3D-2mv a partir das fotos recortadas, gerada nas duas escolhas de qual

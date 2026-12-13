@@ -69,6 +69,12 @@ tela de ajuste, partes livres escritas pela IA) continua no código e nos testes
   normais no arquivo: a interface calcula), PDF por quadro invisível (`print()`), excluir boneco
   (`DELETE /api/salvos/<nome>`, `src/zero/salvos.ts`), progresso com tempo, IA usada (`resultados/malhas/<boneco>.ia.json`).
   Visual de caderno de receitas: grafite quente, lilás do ícone só em ação/seleção, Fraunces + IBM Plex; ícone em `web/img/`.
+- Parte local (13/12/2026): `.venv-3d/`, `ferramentas/Hunyuan3D-2/`, `ferramentas/modelos/` (pesos), `.env`, `fotos/` e
+  `resultados/` ficam fora do git. Recriar com `bash scripts/instalar-local.sh` (versões fixas: transformers 4.49.0,
+  diffusers 0.32.2, huggingface-hub 0.29.3, accelerate 1.4.0; PyTorch cu124; download sem Xet). Em 13/12 a worktree
+  `amigurumi-zero` foi removida pelo GitHub Desktop e levou junto tudo isso (a pasta não passou pela lixeira):
+  **antes de remover uma pasta do projeto, copie `.env`, `fotos/` e `resultados/`**. Backup em
+  `../amigurumi-zero-salvos-2026-12-13/` (resultados de 13/12 cedo e os do piloto em `da-silhueta/`).
 - Fotos: a interface reduz no navegador; o lote reduz com `sharp` (1600 px, JPEG).
 - Cota do Gemini gratuito: 20 pedidos/dia POR MODELO. Reserva automática entre 6 modelos (`MODELOS_GEMINI_RESERVA`,
   decidido em 08/12/2026), uso em `resultados/.cota-gemini.json`; o lote é retomável.
@@ -139,5 +145,6 @@ npm run servidor              # interface em http://localhost:3000
 npm run boneco <nome> [--altura 15] [--ia gemini|local] [--refazer] [--sem-ia]
 npm run malha <bonecos>       # malha, peças, carreiras, receita e conferência (leitura já feita)
 npm run testar-ia             # confere chave e modelo
+bash scripts/instalar-local.sh  # .venv-3d, Hunyuan3D-2 e pesos (fora do git)
 npm run comparativo           # só prompt × fluxo (feito para o fluxo antigo)
 ```
