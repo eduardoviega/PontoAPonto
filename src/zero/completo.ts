@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { modeloDoAmbiente } from '../ia/cliente.ts';
 import { analisarFoto } from '../ia/visao.ts';
 import { alturaDoNome, prepararFoto } from '../lote-visao.ts';
+import { registrarIA } from './salvos.ts';
 import { fotosDe, lerOuSegmentar } from '../piloto/segmentar.ts';
 import { executar } from './executar.ts';
 
@@ -50,7 +51,11 @@ export async function bonecoCompleto(nome: string, op: OpcoesBoneco = {}): Promi
   const altura = op.altura ?? alturaDoNome(nome, 15);
   const ia = op.semIA ? undefined : await modeloDoAmbiente();
   if (!op.semIA && !ia) throw new Error('Sem IA: o provedor escolhido (AMIGURUMI_PROVEDOR) não tem chave no .env. Use --sem-ia só se a visão e a segmentação já existirem.');
-  if (ia) avisar(`IA desta geração: ${ia.nome}`);
+  if (ia) {
+    avisar(`IA desta geração: ${ia.nome}`);
+    mkdirSync('resultados/malhas', { recursive: true });
+    registrarIA(nome, ia.nome ?? 'IA', '.');
+  }
 
   // 1. Visão: o que é cada peça (nome, cor, detalhes) e a altura de verdade.
   const arqVisao = join('resultados/visao', `${nome}.partes.json`);

@@ -1,46 +1,15 @@
-// Interface: foto → tela de ajuste → receita + prévia 3D.
-// Toda a lógica pesada (IA, gerador, validador) fica no backend; aqui só montamos a tela.
+// Interface: fotos → malha 3D medida no servidor → receita + prévia 3D + PDF.
+// Toda a lógica pesada (IA, malha, gerador, validador) fica no backend; aqui só montamos a tela.
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const $ = (id) => document.getElementById(id);
-const FORMAS = ['esfera', 'cilindro', 'cone', 'oval', 'perfil'];
-const DIMS = { esfera: ['diametro'], cilindro: ['diametro', 'altura'], cone: ['diametro', 'altura'], oval: ['comprimento', 'largura', 'altura'], perfil: ['altura', 'perfil'] };
-const NOME_DIM = { diametro: 'diâmetro', altura: 'altura', comprimento: 'comprimento', largura: 'largura', perfil: 'diâmetros de baixo para cima' };
-const fmtNum = (x) => String(x).replace('.', ',');
-const ORIGEM = { gerador: 'cálculo', ia: 'IA', fallback: 'forma básica' };
-const MATERIAIS = { 'olho-de-seguranca': 'olho de segurança', bordado: 'bordado', feltro: 'feltro', botao: 'botão' };
-
-/** "bege 0, marrom 50" ⇄ [{cor: 'bege', de: 0}, {cor: 'marrom', de: 0.5}] */
-const faixasParaTexto = (faixas) => (faixas ?? []).map((f) => `${f.cor} ${Math.round(f.de * 100)}`).join(', ');
-function textoParaFaixas(t) {
-  const faixas = t.split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
-    const m = x.match(/^(.*?)\s+(\d{1,3})\s*%?$/);
-    return m ? { cor: m[1].trim(), de: Math.min(100, Number(m[2])) / 100 } : { cor: x, de: 0 };
-  }).sort((a, b) => a.de - b.de);
-  return faixas.length ? faixas : undefined;
-}
-const pctOuVazio = (v) => (v === undefined ? '' : Math.round(v * 100));
-const FORMAS_DET = { circulo: 'círculo', oval: 'oval', arco: 'arco (sorriso)', linha: 'linha / traço', v: 'V (sobrancelha zangada)' };
-const DIRECOES = { superficie: 'reta da superfície', baixo: 'para baixo (pende)', cima: 'para cima', fora: 'para o lado', frente: 'para a frente', tras: 'para trás' };
-
-/** "branco 25 -15 20; preto 40 0 0" ⇄ camadas [{cor, tamanhoRel, dx, dy}] (números em %). */
-const camadasParaTexto = (cs) => (cs ?? []).map((c) => `${c.cor} ${Math.round(c.tamanhoRel * 100)} ${Math.round(c.dx * 100)} ${Math.round(c.dy * 100)}`).join('; ');
-function textoParaCamadas(t) {
-  const lim = (v, a, b) => Math.min(b, Math.max(a, v));
-  const cs = t.split(';').map((x) => x.trim()).filter(Boolean).slice(0, 3).map((x) => {
-    const m = x.match(/^(.*?)\s+(\d{1,3})(?:\s+(-?\d{1,2}))?(?:\s+(-?\d{1,2}))?$/);
-    if (!m) return { cor: x, tamanhoRel: 0.3, dx: 0, dy: 0 };
-    return { cor: m[1].trim(), tamanhoRel: lim(Number(m[2]), 1, 100) / 100, dx: lim(Number(m[3] ?? 0), -50, 50) / 100, dy: lim(Number(m[4] ?? 0), -50, 50) / 100 };
-  });
-  return cs.length ? cs : undefined;
-}
-
 const MAX_FOTOS = 5;
 const LADO_MAX = 1600; // px: reduz cada foto no navegador antes de enviar (foto de celular pode ir direto)
-const estado = { iaDisponivel: false, fotos: [], urlsFotos: [], analise: null, projeto: null, revisao: null, nome: null, notaAnterior: null };
+const estado = { iaDisponivel: false, fotos: [], urlsFotos: [], analise: null, projeto: null, nome: null, provedores: [], salvos: [] };
 
+const pct = (x) => `${Math.round(x * 100)}%`;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 async function api(caminho, corpo) {
@@ -146,8 +115,14 @@ function atualizarBotaoMalha() {
 }
 $('nome-malha').addEventListener('input', atualizarBotaoMalha);
 
-function mostrarProgressoMalha(linhas) {
-  $('progresso-malha').innerHTML = linhas.map((l) => `<li>${esc(l)}</li>`).join('');
+/** Etapas já feitas, a atual com o tempo dela e o tempo total (a IA local leva minutos por etapa). */
+function mostrarProgressoMalha(t) {
+  const agora = Date.now();
+  const tempo = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`; };
+  if (!estado.etapaMalha || estado.etapaMalha.n !== t.linhas.length) estado.etapaMalha = { n: t.linhas.length, desde: agora };
+  $('progresso-malha').innerHTML = t.linhas.map((l, i) =>
+    `<li${i === t.linhas.length - 1 && t.estado === 'rodando' ? ' class="atual"' : ''}>${esc(l)}${i === t.linhas.length - 1 && t.estado === 'rodando' ? ` <span class="tempo">· ${tempo(agora - estado.etapaMalha.desde)}</span>` : ''}</li>`).join('');
+  $('tempo-malha').textContent = t.estado === 'rodando' ? `Tempo total: ${tempo(agora - t.inicio)}` : '';
 }
 
 $('btn-malha').addEventListener('click', async () => {
@@ -157,7 +132,8 @@ $('btn-malha').addEventListener('click', async () => {
   ocupado(b, true);
   $('msg-foto').className = 'msg';
   $('msg-foto').textContent = `Gerando "${nome}" pela malha 3D… acompanhe as etapas abaixo.`;
-  mostrarProgressoMalha(['Enviando as fotos…']);
+  estado.etapaMalha = null;
+  mostrarProgressoMalha({ linhas: ['Enviando as fotos…'], estado: 'rodando', inicio: Date.now() });
   try {
     await api('/api/malha', {
       nome, alturaTotalCm: Number($('altura').value), provedor: $('provedor-ia').value,
@@ -165,20 +141,15 @@ $('btn-malha').addEventListener('click', async () => {
     });
     let t;
     do {
-      await new Promise((r) => setTimeout(r, 2000));
+      await new Promise((r) => setTimeout(r, 1000));
       t = await api(`/api/malha/${encodeURIComponent(nome)}`);
-      mostrarProgressoMalha(t.linhas);
+      mostrarProgressoMalha(t);
     } while (t.estado === 'rodando');
     if (t.estado === 'erro') throw new Error(t.erro || 'A geração pela malha falhou.');
     const minutos = ((t.fim - t.inicio) / 60000).toFixed(1).replace('.', ',');
     $('msg-foto').textContent = `Pronto em ${minutos} min. Abrindo a receita…`;
     await carregarSalvos();
-    const s = await api(`/api/salvos/${encodeURIComponent(`${nome}-malha`)}`);
-    estado.nome = `${nome}-malha`;
-    estado.projeto = s.projeto;
-    estado.analise = s.analise;
-    estado.bruta = s.bruta;
-    mostrarResultado(s.projeto, s.fotos.map((f) => `/fotos/${f.split('/').map(encodeURIComponent).join('/')}`));
+    await abrirSalvo(`${nome}-malha`);
   } catch (e) {
     $('msg-foto').className = 'msg erro';
     $('msg-foto').textContent = e.message;
@@ -190,390 +161,65 @@ $('btn-malha').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------------------
-// 2. Tela de ajuste
-// ---------------------------------------------------------------------------
-
-function abrirAjuste(analise) {
-  estado.analise = structuredClone(analise);
-  estado.bruta = undefined;
-  estado.urlsFotos = [];
-  $('altura-total').value = analise.alturaTotalCm;
-  $('etapa-ajuste').hidden = false;
-  desenharPartes();
-  $('etapa-ajuste').scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-function formaDe(p) { return p.tipo === 'primitiva' ? p.forma : p.formaMaisProxima; }
-
-function desenharPartes() {
-  const partes = estado.analise.partes;
-  $('partes').innerHTML = partes.map((p, i) => {
-    const forma = formaDe(p);
-    const conf = Math.round((p.confianca ?? 1) * 100);
-    const duvida = (p.confianca ?? 1) < 0.6;
-    const destinos = partes.filter((o) => o.id !== p.id);
-    const aberto = p.aberto === undefined ? '' : String(p.aberto);
-    return `
-    <div class="parte${duvida ? ' duvida' : ''}" data-i="${i}">
-      <div class="parte-cab">
-        <input type="text" id="nome-${i}" data-campo="nome" value="${esc(p.nome)}" aria-label="Nome da parte">
-        <span class="chip ${duvida ? 'baixa' : conf < 80 ? '' : 'ok'}" title="Confiança da leitura">${conf}%</span>
-        <button class="secundario" data-acao="remover" aria-label="Remover ${esc(p.nome)}">✕</button>
-      </div>
-      <div class="grade">
-        <label>Tipo<select id="tipo-${i}" data-campo="tipo">
-          <option value="primitiva"${p.tipo === 'primitiva' ? ' selected' : ''}>forma básica</option>
-          <option value="livre"${p.tipo === 'livre' ? ' selected' : ''}>livre (IA escreve)</option></select></label>
-        <label>${p.tipo === 'livre' ? 'Forma mais próxima' : 'Forma'}<select id="forma-${i}" data-campo="forma">
-          ${FORMAS.map((f) => `<option${f === forma ? ' selected' : ''}>${f}</option>`).join('')}</select></label>
-        ${p.tipo === 'livre' ? `<label class="largo">Descrição do formato<input type="text" id="desc-${i}" data-campo="descricao" value="${esc(p.descricao ?? '')}"></label>` : ''}
-        ${DIMS[forma].map((d) => d === 'perfil'
-          ? `<label class="largo">${NOME_DIM[d]} (cm; 0 onde fecha)<input type="text" id="${d}-${i}" data-dim="${d}" value="${esc((p.dimensoesCm?.perfil ?? []).map(fmtNum).join('; '))}" placeholder="ex.: 4; 6; 6,4; 5,6; 4; 1,5; 0" title="Silhueta: diâmetro em alturas igualmente espaçadas, da base ao topo"></label>`
-          : `<label>${NOME_DIM[d]} (cm)<input type="number" id="${d}-${i}" min="0.3" step="0.1" data-dim="${d}" value="${p.dimensoesCm?.[d] ?? ''}"></label>`).join('')}
-        <label>Cor<input type="text" id="cor-${i}" data-campo="cor" value="${esc(p.cor)}"></label>
-        <label>Quantidade<input type="number" id="qtd-${i}" min="1" max="20" step="1" data-campo="quantidade" value="${p.quantidade}"></label>
-        <label>Final<select id="aberto-${i}" data-campo="aberto">
-          <option value=""${aberto === '' ? ' selected' : ''}>padrão da forma</option>
-          <option value="true"${aberto === 'true' ? ' selected' : ''}>aberto (costurar)</option>
-          <option value="false"${aberto === 'false' ? ' selected' : ''}>fechado</option></select></label>
-        <label>Presa em<select id="presa-${i}" data-campo="presaEm">
-          <option value="">— peça principal —</option>
-          ${destinos.map((o) => `<option value="${esc(o.id)}"${o.id === p.posicao.presaEm ? ' selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></label>
-        <label class="largo">Onde costurar<input type="text" id="local-${i}" data-campo="local" value="${esc(p.posicao.local)}"></label>
-        ${p.posicao.presaEm ? `
-        <label>Altura na peça (%)<input type="number" id="altrel-${i}" min="0" max="100" step="5" data-campo="alturaRel" value="${pctOuVazio(p.posicao.alturaRel)}" title="0 = base, 100 = topo"></label>
-        <label>Ângulo (°)<input type="number" id="ang-${i}" min="0" max="359" step="5" data-campo="anguloGraus" value="${p.posicao.anguloGraus ?? ''}" title="0 = frente, 90 = à direita de quem olha, 180 = costas"></label>
-        <label class="largo">Ponta solta aponta<select id="dir-${i}" data-campo="direcao">
-          ${Object.entries(DIRECOES).map(([k, v]) => `<option value="${k}"${k === (p.posicao.direcao ?? 'superficie') ? ' selected' : ''}>${v}</option>`).join('')}</select></label>` : ''}
-        <label class="largo">Trocas de cor, de baixo para cima (cor e %, ex.: "verde 0, rosa 30")<input type="text" id="faixas-${i}" data-campo="faixas" value="${esc(faixasParaTexto(p.faixas))}" placeholder="uma cor só"></label>
-        <label class="check largo"><input type="checkbox" id="achatada-${i}" data-campo="achatada"${p.achatada ? ' checked' : ''}> achatada (sem enchimento, costurada com as duas camadas juntas)</label>
-      </div>
-      ${conferenciaHTML(p)}
-    </div>`;
-  }).join('');
-  desenharDetalhes();
-}
-
-/** Segunda opinião do modelo de decisão (Gemini Decisions), quando houve. */
-function conferenciaHTML(p) {
-  const c = p.conferencia;
-  if (!c) return '';
-  const minha = p.tipo === 'livre' ? 'livre' : p.forma;
-  if (c.concorda) return `<p class="conferencia ok">Modelo de decisão concorda (${Math.round(c.probForma * 100)}% ${esc(c.forma)}).</p>`;
-  const forma = c.forma !== minha ? `acha que é ${esc(c.forma)} (${Math.round(c.probForma * 100)}%)` : `concorda com a forma`;
-  const qtd = c.quantidade !== undefined && c.quantidade !== Math.min(5, p.quantidade)
-    ? `; conta ${c.quantidade === 5 ? '5 ou mais' : c.quantidade} peça(s), não ${p.quantidade} (${Math.round((c.probQuantidade ?? 0) * 100)}%)` : '';
-  return `<p class="conferencia">Modelo de decisão ${forma}${qtd}; chance de terminar aberta: ${Math.round(c.probAberta * 100)}%. Confira.</p>`;
-}
-
-function desenharDetalhes() {
-  const detalhes = estado.analise.detalhes ?? [];
-  const partes = estado.analise.partes;
-  $('detalhes').innerHTML = detalhes.map((d, i) => `
-    <div class="parte" data-d="${i}">
-      <div class="parte-cab">
-        <input type="text" id="dnome-${i}" data-campo="nome" value="${esc(d.nome)}" aria-label="Nome do detalhe">
-        <button class="secundario" data-acao="remover-detalhe" aria-label="Remover ${esc(d.nome)}">✕</button>
-      </div>
-      <div class="grade">
-        <label>Material<select id="dmat-${i}" data-campo="material">
-          ${Object.entries(MATERIAIS).map(([k, v]) => `<option value="${k}"${k === d.material ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-        <label>Formato<select id="dforma-${i}" data-campo="forma">
-          ${Object.entries(FORMAS_DET).map(([k, v]) => `<option value="${k}"${k === (d.forma ?? 'circulo') ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-        <label>Cor (fundo)<input type="text" id="dcor-${i}" data-campo="cor" value="${esc(d.cor)}"></label>
-        <label>Rotação (°)<input type="number" id="drot-${i}" min="-180" max="180" step="5" data-campo="rotacaoGraus" value="${d.rotacaoGraus ?? 0}" title="Giro visto de frente, anti-horário"></label>
-        <label>Tamanho (cm)<input type="number" id="dtam-${i}" min="0.2" step="0.1" data-campo="tamanhoCm" value="${d.tamanhoCm}" title="Diâmetro, ou comprimento de ponta a ponta"></label>
-        <label>Largura (cm)<input type="number" id="dlarg-${i}" min="0.1" step="0.1" data-campo="larguraCm" value="${d.larguraCm ?? ''}" placeholder="automática" title="Largura do oval ou espessura do traço"></label>
-        <label class="largo">Camadas por cima (cor, tamanho %, x %, y %; separe com ";")<input type="text" id="dcam-${i}" data-campo="camadas" value="${esc(camadasParaTexto(d.camadas))}" placeholder="ex.: branco 25 -15 20"></label>
-        <label>Quantidade<input type="number" id="dqtd-${i}" min="1" max="20" step="1" data-campo="quantidade" value="${d.quantidade}"></label>
-        <label>Em qual parte<select id="dpresa-${i}" data-campo="presaEm">
-          ${partes.map((o) => `<option value="${esc(o.id)}"${o.id === d.posicao.presaEm ? ' selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></label>
-        <label>Onde<input type="text" id="dlocal-${i}" data-campo="local" value="${esc(d.posicao.local)}"></label>
-        <label>Altura na peça (%)<input type="number" id="daltrel-${i}" min="0" max="100" step="5" data-campo="alturaRel" value="${pctOuVazio(d.posicao.alturaRel)}"></label>
-        <label>Ângulo (°)<input type="number" id="dang-${i}" min="0" max="359" step="5" data-campo="anguloGraus" value="${d.posicao.anguloGraus ?? ''}"></label>
-      </div>
-    </div>`).join('') || '<p class="dica">Nenhum detalhe.</p>';
-}
-
-$('detalhes').addEventListener('change', (e) => {
-  const card = e.target.closest('[data-d]');
-  if (!card) return;
-  const d = estado.analise.detalhes[Number(card.dataset.d)];
-  const v = e.target.value;
-  switch (e.target.dataset.campo) {
-    case 'nome': case 'cor': case 'material': case 'forma': d[e.target.dataset.campo] = v; return;
-    case 'tamanhoCm': d.tamanhoCm = Number(v) || d.tamanhoCm; return;
-    case 'larguraCm': if (v === '' || !(Number(v) > 0)) delete d.larguraCm; else d.larguraCm = Number(v); return;
-    case 'rotacaoGraus': { const r = Math.round(Number(v) || 0); if (r) d.rotacaoGraus = Math.max(-180, Math.min(180, r)); else delete d.rotacaoGraus; return; }
-    case 'camadas': { const c = textoParaCamadas(v); if (c) d.camadas = c; else delete d.camadas; return; }
-    case 'quantidade': d.quantidade = Math.max(1, Math.round(Number(v) || 1)); return;
-    case 'presaEm': d.posicao.presaEm = v; return;
-    case 'local': d.posicao.local = v; return;
-    case 'alturaRel': if (v === '') delete d.posicao.alturaRel; else d.posicao.alturaRel = Math.min(100, Math.max(0, Number(v))) / 100; return;
-    case 'anguloGraus': if (v === '') delete d.posicao.anguloGraus; else d.posicao.anguloGraus = ((Number(v) % 360) + 360) % 360; return;
-  }
-});
-
-$('detalhes').addEventListener('click', (e) => {
-  if (e.target.dataset.acao !== 'remover-detalhe') return;
-  estado.analise.detalhes.splice(Number(e.target.closest('[data-d]').dataset.d), 1);
-  desenharDetalhes();
-});
-
-$('btn-adicionar-detalhe').addEventListener('click', () => {
-  const a = estado.analise;
-  a.detalhes ??= [];
-  const ids = new Set([...a.partes.map((p) => p.id), ...a.detalhes.map((d) => d.id)]);
-  let n = 1;
-  while (ids.has(`detalhe-${n}`)) n++;
-  const alvo = a.partes.find((p) => /cabe/i.test(p.nome)) ?? a.partes.find((p) => p.posicao.presaEm === null) ?? a.partes[0];
-  a.detalhes.push({
-    id: `detalhe-${n}`, nome: 'olhos', material: 'olho-de-seguranca', cor: 'preto', quantidade: 2, tamanhoCm: 0.8,
-    posicao: { presaEm: alvo.id, local: 'frente', alturaRel: 0.55, anguloGraus: 25 },
-  });
-  desenharDetalhes();
-});
-
-$('partes').addEventListener('change', (e) => {
-  const card = e.target.closest('.parte');
-  if (!card) return;
-  const p = estado.analise.partes[Number(card.dataset.i)];
-  const v = e.target.value;
-  const campo = e.target.dataset.campo;
-  if (e.target.dataset.dim === 'perfil') {
-    const lista = v.split(/[;\s]+/).map((x) => x.trim().replace(',', '.')).filter(Boolean).map(Number).filter((x) => Number.isFinite(x) && x >= 0);
-    p.dimensoesCm.perfil = lista.length ? lista : undefined;
-    return;
-  }
-  if (e.target.dataset.dim) {
-    p.dimensoesCm[e.target.dataset.dim] = v === '' ? undefined : Number(v);
-    return;
-  }
-  p.confianca = 1; // o usuário conferiu
-  delete p.conferencia;
-  switch (campo) {
-    case 'nome': case 'cor': p[campo] = v; return;
-    case 'descricao': p.descricao = v; return;
-    case 'quantidade': p.quantidade = Math.max(1, Math.round(Number(v) || 1)); return;
-    case 'local': p.posicao.local = v; return;
-    case 'alturaRel': if (v === '') delete p.posicao.alturaRel; else p.posicao.alturaRel = Math.min(100, Math.max(0, Number(v))) / 100; return;
-    case 'anguloGraus': if (v === '') delete p.posicao.anguloGraus; else p.posicao.anguloGraus = ((Number(v) % 360) + 360) % 360; return;
-    case 'faixas': { const f = textoParaFaixas(v); if (f) p.faixas = f; else delete p.faixas; return; }
-    case 'direcao': if (v === 'superficie') delete p.posicao.direcao; else p.posicao.direcao = v; return;
-    case 'achatada':
-      if (e.target.checked) { p.achatada = true; p.aberto = true; } else delete p.achatada;
-      break;
-    case 'presaEm':
-      p.posicao.presaEm = v || null;
-      if (!v) { delete p.posicao.alturaRel; delete p.posicao.anguloGraus; delete p.posicao.direcao; }
-      break;
-    case 'aberto': if (v === '') delete p.aberto; else p.aberto = v === 'true'; return;
-    case 'tipo': {
-      const forma = formaDe(p);
-      if (v === 'livre') { p.tipo = 'livre'; p.formaMaisProxima = forma; p.descricao = p.descricao ?? p.nome; delete p.forma; }
-      else { p.tipo = 'primitiva'; p.forma = forma; delete p.formaMaisProxima; delete p.descricao; }
-      break;
-    }
-    case 'forma': {
-      if (p.tipo === 'livre') p.formaMaisProxima = v; else p.forma = v;
-      // Perfil novo: começa de uma bola com as medidas que já havia, para a pessoa só ajustar a silhueta.
-      const dm = p.dimensoesCm;
-      if (v === 'perfil' && !dm.perfil) {
-        const larg = dm.diametro ?? dm.comprimento ?? dm.largura ?? 3;
-        dm.altura ??= larg;
-        const r1 = (x) => Math.round(x * 10) / 10;
-        dm.perfil = [0, r1(larg * 0.85), larg, r1(larg * 0.85), 0];
-      }
-      break;
-    }
-  }
-  desenharPartes();
-});
-
-$('partes').addEventListener('click', (e) => {
-  if (e.target.dataset.acao !== 'remover') return;
-  const i = Number(e.target.closest('.parte').dataset.i);
-  const [removida] = estado.analise.partes.splice(i, 1);
-  for (const p of estado.analise.partes) if (p.posicao.presaEm === removida.id) p.posicao.presaEm = removida.posicao.presaEm;
-  const novoDestino = removida.posicao.presaEm ?? estado.analise.partes[0]?.id;
-  for (const d of estado.analise.detalhes ?? []) if (d.posicao.presaEm === removida.id) d.posicao.presaEm = novoDestino;
-  if (!novoDestino) estado.analise.detalhes = [];
-  desenharPartes();
-});
-
-$('btn-adicionar').addEventListener('click', () => {
-  const ids = new Set(estado.analise.partes.map((p) => p.id));
-  let n = 1;
-  while (ids.has(`parte-${n}`)) n++;
-  const principal = estado.analise.partes.find((p) => p.posicao.presaEm === null);
-  estado.analise.partes.push({
-    id: `parte-${n}`, nome: `parte ${n}`, tipo: 'primitiva', forma: 'esfera', cor: 'branco', quantidade: 1,
-    dimensoesCm: { diametro: 2 }, posicao: { presaEm: principal?.id ?? null, local: 'frente' }, confianca: 1,
-  });
-  desenharPartes();
-});
-
-/** Limpa dimensões que não pertencem à forma atual (o validador recusa campos a mais). */
-function analiseParaEnvio() {
-  const a = structuredClone(estado.analise);
-  a.alturaTotalCm = Number($('altura-total').value) || estado.analise.alturaTotalCm;
-  for (const p of a.partes) {
-    const dims = {};
-    for (const d of DIMS[formaDe(p)]) if (p.dimensoesCm?.[d] !== undefined) dims[d] = p.dimensoesCm[d];
-    p.dimensoesCm = dims;
-    if (p.posicao.presaEm === null) { delete p.posicao.alturaRel; delete p.posicao.anguloGraus; delete p.posicao.direcao; }
-  }
-  if (a.detalhes && a.detalhes.length === 0) delete a.detalhes;
-  return a;
-}
-
-$('btn-gerar').addEventListener('click', async () => {
-  const b = $('btn-gerar');
-  ocupado(b, true);
-  $('msg-ajuste').innerHTML = $('usar-ia').checked && estado.analise.partes.some((p) => p.tipo === 'livre')
-    ? '<li style="color:var(--muted)">A IA está escrevendo as partes livres e o validador está conferindo…</li>' : '';
-  try {
-    estado.projeto = await api('/api/receita', { analise: analiseParaEnvio(), usarIA: $('usar-ia').checked, bruta: estado.bruta });
-    $('msg-ajuste').innerHTML = '';
-    // Projeto salvo (sem fotos enviadas nesta sessão): mantém as fotos da pasta, para comparar e revisar de novo.
-    mostrarResultado(estado.projeto, estado.fotos.length ? estado.fotos.map((f) => f.url) : estado.urlsFotos);
-  } catch (e) {
-    $('msg-ajuste').innerHTML = `<li>${esc(e.message)}</li>` + (e.detalhes ?? []).map((d) => `<li>${esc(d)}</li>`).join('');
-  } finally {
-    ocupado(b, false);
-  }
-});
-
-// ---------------------------------------------------------------------------
-// Semelhança com as fotos (piloto "medir a foto"): só para bonecos com fotos segmentadas.
-// ---------------------------------------------------------------------------
-
-let pedidoSemelhanca = 0;
-async function atualizarSemelhanca(alvo) {
-  const caixa = $(alvo);
-  const bloco = alvo === 'semelhanca-resultado' ? $('bloco-semelhanca') : caixa;
-  // Receita medida na malha 3D: a conferência é a da malha (receita × malha); ajustar às fotos é do fluxo antigo.
-  if (!estado.nome || !estado.analise || estado.nome.endsWith('-malha')) { bloco.hidden = true; return; }
-  const meu = ++pedidoSemelhanca;
-  let r;
-  try {
-    r = await api('/api/semelhanca', { nome: estado.nome, analise: analiseParaEnvio() });
-  } catch {
-    if (meu === pedidoSemelhanca) bloco.hidden = true;
-    return;
-  }
-  if (meu !== pedidoSemelhanca) return; // chegou uma resposta mais nova
-  bloco.hidden = false;
-  caixa.hidden = false;
-  const pct = (x) => `${Math.round(x * 100)}%`;
-  const delta = estado.notaAnterior === null ? '' : (() => {
-    const d = Math.round((r.nota - estado.notaAnterior) * 100);
-    return d ? ` <span class="delta">(${d > 0 ? '+' : ''}${d} desde a última mudança)</span>` : '';
-  })();
-  estado.notaAnterior = r.nota;
-  const classe = (x) => (x >= 0.7 ? '' : x >= 0.45 ? 'media' : 'baixa');
-  caixa.innerHTML = `<div class="geral">Semelhança com as fotos: <b>${pct(r.nota)}</b>${delta}
-      <span class="delta">· silhueta ${pct(r.silhueta)}</span></div>` +
-    r.porPeca.map((p) => `<div class="peca"><span>${esc(p.nome)}</span><span class="barra"><span class="${classe(p.nota)}" style="width:${Math.round(p.nota * 100)}%"></span></span><span>${pct(p.nota)}</span></div>`).join('');
-}
-
-let esperaSemelhanca;
-$('etapa-ajuste').addEventListener('change', () => {
-  clearTimeout(esperaSemelhanca);
-  esperaSemelhanca = setTimeout(() => atualizarSemelhanca('semelhanca-ajuste'), 250);
-});
-
-$('btn-ajustar-fotos').addEventListener('click', async () => {
-  const b = $('btn-ajustar-fotos');
-  ocupado(b, true);
-  $('msg-semelhanca').textContent = 'O código está testando variações de cada peça contra as fotos…';
-  try {
-    const r = await api('/api/ajustar-fotos', { nome: estado.nome, analise: analiseParaEnvio() });
-    estado.analise = r.analise;
-    $('lista-passos').innerHTML = r.passos.map((x) => `<li>${esc(x)}</li>`).join('') || '<li>Nada a melhorar.</li>';
-    $('passos-ajuste').hidden = false;
-    $('msg-semelhanca').textContent = `Ajuste: ${Math.round(r.antes * 100)}% → ${Math.round(r.depois * 100)}% (${r.passos.length} mudanças). Gerando a receita ajustada…`;
-    estado.projeto = await api('/api/receita', { analise: analiseParaEnvio(), usarIA: false, bruta: estado.bruta });
-    mostrarResultado(estado.projeto, estado.urlsFotos);
-    $('msg-semelhanca').textContent = `Ajuste: ${Math.round(r.antes * 100)}% → ${Math.round(r.depois * 100)}% (${r.passos.length} mudanças). Receita e 3D atualizados.`;
-  } catch (e) {
-    $('msg-semelhanca').textContent = e.message;
-  } finally {
-    ocupado(b, false);
-  }
-});
-
-$('btn-editar-medidas').addEventListener('click', () => {
-  const nome = estado.nome, fotos = estado.urlsFotos;
-  abrirAjuste(estado.analise);
-  estado.nome = nome;
-  estado.urlsFotos = fotos;
-  atualizarSemelhanca('semelhanca-ajuste');
-});
-
-// ---------------------------------------------------------------------------
 // 3. Resultado
 // ---------------------------------------------------------------------------
 
-function mostrarResultado(p, fotos = []) {
+/** Abre uma receita salva (sem chamar a IA). */
+async function abrirSalvo(nome) {
+  const s = await api(`/api/salvos/${encodeURIComponent(nome)}`);
+  estado.nome = nome;
+  estado.projeto = s.projeto;
+  estado.analise = s.analise;
+  mostrarResultado(s.projeto, s.fotos.map((f) => `/fotos/${f.split('/').map(encodeURIComponent).join('/')}`), s);
+}
+
+function mostrarResultado(p, fotos = [], info = {}) {
   $('etapa-resultado').hidden = false;
-  atualizarSemelhanca('semelhanca-resultado');
   estado.urlsFotos = fotos;
-  estado.revisao = null;
-  $('lista-revisao').innerHTML = '';
-  $('msg-revisao').textContent = '';
-  $('btn-aplicar-revisao').hidden = true;
-  $('btn-revisar').disabled = !estado.iaDisponivel || fotos.length === 0;
-  if (!estado.iaDisponivel) $('msg-revisao').textContent = 'Precisa da IA configurada no servidor.';
-  $('titulo-resultado').textContent = `Receita · ${p.titulo}`;
+  $('titulo-resultado').textContent = `Receita · ${p.titulo.replace(/\s*\(medido na malha 3D\)/, '')}`;
+  $('ia-receita').textContent = info.ia ? `Gerada com ${info.ia}` : '';
   $('fotos-resultado').innerHTML = fotos.map((u, i) =>
     `<li><a href="${esc(u)}" target="_blank" rel="noopener" title="Abrir a foto ${i + 1} em tamanho real"><img src="${esc(u)}" alt="Foto ${i + 1} do boneco"></a></li>`).join('');
+  // Conferência 3D × 3D: os pontos da prévia calculada das carreiras contra a malha medida.
+  const conf = info.conferencia;
+  $('conferencia-malha').hidden = !conf;
+  if (conf) {
+    const classe = (x) => (x >= 0.85 ? 'ok' : x >= 0.6 ? 'warn' : 'bad');
+    $('nota-malha').className = `nota ${classe(conf.nota)}`;
+    $('nota-malha').textContent = pct(conf.nota);
+  }
+  // Validação por peça: carreiras, maior volta, a nota da peça contra a malha e se passou no validador.
   $('tabela-validacao').innerHTML = p.relatorio.map((r) => {
-    const n = r.tentativas.length;
-    const situacao = r.erros.length ? '<span class="chip bad">com erros</span>' : r.origem === 'fallback' && r.tipo === 'livre' ? '<span class="chip warn">aproximada</span>' : '<span class="chip ok">válida</span>';
-    const hist = n ? `<details><summary>ver</summary><ol>${r.tentativas.map((t) => `<li>${t.falha ? esc(t.falha) : t.erros.length ? esc(t.erros.join(' ')) : 'passou no validador'}</li>`).join('')}</ol></details>` : '';
-    const tecnicas = r.tecnicas?.length ? `<div class="tecnicas">técnicas: ${r.tecnicas.map(esc).join(', ')}</div>` : '';
-    return `<tr><td>${esc(r.nome)}${tecnicas}</td><td>${ORIGEM[r.origem]}</td><td class="num">${n || '—'}${hist}</td><td>${situacao}</td></tr>`;
+    const rec = p.receitas.find((x) => x.parteId === r.parteId);
+    const maior = rec ? Math.max(...rec.carreiras.map((c) => c.total)) : null;
+    const notaPeca = conf?.porPeca?.[r.parteId]?.nota;
+    const situacao = r.erros.length
+      ? `<span class="chip bad" title="${esc(r.erros.join(' '))}">com erros</span>`
+      : '<span class="chip ok">válida</span>';
+    const qtd = rec?.quantidade > 1 ? ` <span class="qtd">×${rec.quantidade}</span>` : '';
+    return `<tr data-peca="${esc(r.parteId)}" title="Clique para destacar no 3D"><td>${esc(r.nome)}${qtd}</td>`
+      + `<td class="num">${rec ? rec.carreiras.length : '—'}</td><td class="num">${maior ?? '—'}</td>`
+      + `<td class="num">${notaPeca === undefined ? '—' : pct(notaPeca)}</td><td>${situacao}</td></tr>`;
   }).join('');
   $('avisos-montagem').innerHTML =
     p.montagem.problemas.map((x) => `<p class="aviso problema">${esc(x)}</p>`).join('') +
     p.montagem.avisos.map((x) => `<p class="aviso">${esc(x)}</p>`).join('');
   const modelos = Object.entries(p.uso.porModelo ?? {}).map(([m, n]) => `${m} ×${n}`).join(', ');
   $('uso').textContent = p.uso.chamadas
-    ? `${p.uso.chamadas} chamadas à IA${modelos ? ` (${modelos})` : ''} · ${p.uso.tokensEntrada.toLocaleString('pt-BR')} tokens de entrada · ${p.uso.tokensSaida.toLocaleString('pt-BR')} de saída`
-    : 'Nenhuma chamada à IA nesta receita.';
+    ? `Montagem escrita pela IA: ${p.uso.chamadas} chamada(s)${modelos ? ` (${modelos})` : ''}.`
+    : 'Montagem montada pelo código (sem IA).';
   $('receita').innerHTML = markdownParaHTML(p.markdown);
   desenharCena(p.previa);
-  desenharDiagnostico(p.diagnostico);
   $('etapa-resultado').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-const NOMES_FALHA = { leitura: 'leitura', representacao: 'representação', calculo: 'cálculo', posicao: 'posição' };
-const ETAPAS_DIAG = ['visao', 'conversao', 'conferencia', 'receita', 'previa'];
-
-function desenharDiagnostico(d) {
-  $('bloco-diagnostico').hidden = !d;
-  if (!d) return;
-  $('diag-resumo').innerHTML = Object.entries(d.alertas)
-    .map(([tipo, n]) => `<span class="falha ${tipo}">${n} de ${NOMES_FALHA[tipo]}</span>`).join(' ');
-  $('diag-bruta').textContent = d.brutaDisponivel ? ''
-    : 'A resposta bruta da visão não foi guardada para este boneco: a coluna 1 fica vazia e as perdas da conversão não aparecem. Rode a visão de novo para ter as duas.';
-  $('tabela-diagnostico').innerHTML = d.linhas.map((l) => `
-    <tr data-id="${esc(l.id)}">
-      <td>${esc(l.nome)}<small>${l.categoria} · ${esc(l.id)}</small></td>
-      ${ETAPAS_DIAG.map((et) => `<td>${esc(l.etapas[et])}${l.achados.filter((a) => a.etapa === et)
-        .map((a) => `<div class="achado ${a.tipo} ${a.gravidade}"><b>${NOMES_FALHA[a.tipo]}</b>${a.gravidade === 'info' ? ' (info)' : ''}: ${esc(a.texto)}</div>`).join('')}</td>`).join('')}
-    </tr>`).join('');
-}
-
-$('tabela-diagnostico').addEventListener('click', (e) => {
-  const tr = e.target.closest('tr[data-id]');
+// Clicar numa peça da tabela destaca ela no 3D ("Mostrar tudo" volta).
+$('tabela-validacao').addEventListener('click', (e) => {
+  const tr = e.target.closest('tr[data-peca]');
   if (!tr) return;
-  const ja = tr.classList.contains('selecionada');
-  for (const x of $('tabela-diagnostico').querySelectorAll('tr.selecionada')) x.classList.remove('selecionada');
-  if (!ja) tr.classList.add('selecionada');
-  destacar(ja ? null : tr.dataset.id);
-  if (!ja) $('cena').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  for (const x of $('tabela-validacao').querySelectorAll('tr.selecionada')) x.classList.remove('selecionada');
+  tr.classList.add('selecionada');
+  destacar(tr.dataset.peca);
 });
 
 $('btn-copiar').addEventListener('click', async () => {
@@ -1113,107 +759,10 @@ document.querySelector('.vistas').addEventListener('click', (e) => {
   if (!v) return;
   if (v === 'todos') {
     destacar(null);
-    for (const x of $('tabela-diagnostico').querySelectorAll('tr.selecionada')) x.classList.remove('selecionada');
+    for (const x of $('tabela-validacao').querySelectorAll('tr.selecionada')) x.classList.remove('selecionada');
   } else mudarVista(v);
 });
 
-// ---------------------------------------------------------------------------
-// Revisão visual: fotos + vistas do 3D → diferenças com correções (melhoria 2 do diagnóstico)
-// ---------------------------------------------------------------------------
-
-/** Fotografa a prévia nas vistas frente, lado e costas (fundo claro, sem destaque) e volta a câmera. */
-function capturarVistas() {
-  const { renderer, scene, camera, controles } = cena3d;
-  destacar(null);
-  const pos = camera.position.clone(), alvo = controles.target.clone(), fundo = scene.background;
-  scene.background = new THREE.Color(0xf3efe6);
-  const vistas = ['frente', 'lado', 'costas'].map((vista) => {
-    mudarVista(vista);
-    camera.lookAt(controles.target);
-    renderer.render(scene, camera);
-    const url = renderer.domElement.toDataURL('image/jpeg', 0.85);
-    return { vista, base64: url.slice(url.indexOf(',') + 1), tipo: 'image/jpeg' };
-  });
-  scene.background = fundo;
-  camera.position.copy(pos);
-  controles.target.copy(alvo);
-  return vistas;
-}
-
-/** Fotos do boneco em base64: as enviadas nesta sessão ou, num projeto salvo, as da pasta fotos/. */
-async function fotosParaRevisao() {
-  if (estado.fotos.length) return estado.fotos.map(({ base64, tipo }) => ({ base64, tipo }));
-  const fotos = [];
-  for (const u of estado.urlsFotos.slice(0, MAX_FOTOS)) {
-    const { base64, tipo } = await reduzir(await (await fetch(u)).blob());
-    fotos.push({ base64, tipo });
-  }
-  return fotos;
-}
-
-function desenharRevisao(r) {
-  const n = r.diferencas.reduce((s, d) => s + d.correcoes.length, 0);
-  $('msg-revisao').textContent = r.diferencas.length || r.outras.length
-    ? `${r.diferencas.length} diferença(s), ${n} correção(ões) possíveis.` : 'A IA não viu diferenças importantes entre as fotos e o 3D.';
-  $('lista-revisao').innerHTML = r.diferencas.map((d, i) => `
-    <div class="dif" data-alvo="${esc(d.alvo)}">
-      <b>${esc(d.nome)}</b><span>${esc(d.problema)}</span>
-      ${d.correcoes.map((c, j) => `<label><input type="checkbox" data-dif="${i}" data-cor="${j}" checked> ${esc(c.descricao)}</label>`).join('')}
-      ${d.recusadas.map((x) => `<div class="recusada">sugestão recusada pelo validador: ${esc(x)}</div>`).join('')}
-    </div>`).join('') +
-    r.outras.map((o) => `<div class="dif"><b>Outro</b><span>${esc(o)}</span></div>`).join('');
-  $('btn-aplicar-revisao').hidden = n === 0;
-}
-
-$('btn-revisar').addEventListener('click', async () => {
-  const b = $('btn-revisar');
-  ocupado(b, true);
-  $('msg-revisao').textContent = 'Fotografando o 3D e comparando com as fotos…';
-  $('lista-revisao').innerHTML = '';
-  $('btn-aplicar-revisao').hidden = true;
-  try {
-    const fotos = await fotosParaRevisao();
-    if (!fotos.length) throw new Error('Este boneco não tem fotos para comparar.');
-    estado.revisao = await api('/api/revisar', { analise: analiseParaEnvio(), fotos, vistas: capturarVistas() });
-    desenharRevisao(estado.revisao);
-  } catch (e) {
-    $('msg-revisao').textContent = e.message;
-  } finally {
-    ocupado(b, false);
-  }
-});
-
-// Clicar numa diferença destaca o elemento no 3D.
-$('lista-revisao').addEventListener('click', (e) => {
-  if (e.target.matches('input')) return;
-  const alvo = e.target.closest('[data-alvo]')?.dataset.alvo;
-  if (alvo) destacar(alvo);
-});
-
-function escreverCaminho(obj, caminho, valor) {
-  const chaves = caminho.split('.');
-  let o = obj;
-  for (const k of chaves.slice(0, -1)) o = o[k] ??= {};
-  o[chaves.at(-1)] = valor;
-}
-
-$('btn-aplicar-revisao').addEventListener('click', () => {
-  const r = estado.revisao;
-  if (!r) return;
-  for (const caixa of $('lista-revisao').querySelectorAll('input[type=checkbox]:checked')) {
-    const d = r.diferencas[Number(caixa.dataset.dif)];
-    const c = d.correcoes[Number(caixa.dataset.cor)];
-    const alvo = (d.categoria === 'parte' ? estado.analise.partes : estado.analise.detalhes ?? []).find((x) => x.id === d.alvo);
-    if (alvo) escreverCaminho(alvo, c.caminho, c.valor);
-  }
-  // Mostra as mudanças na tela de ajuste e gera a receita de novo (a resposta crua da visão continua a mesma).
-  if (!$('altura-total').value) $('altura-total').value = estado.analise.alturaTotalCm;
-  $('etapa-ajuste').hidden = false;
-  desenharPartes();
-  $('btn-gerar').click();
-});
-
-// ?demo abre direto com o urso de exemplo e a receita gerada (útil na apresentação).
 // ---------------------------------------------------------------------------
 // Resultados salvos
 // ---------------------------------------------------------------------------
@@ -1224,38 +773,38 @@ async function carregarSalvos() {
   estado.salvos = lista;
   $('salvos').hidden = lista.length === 0;
   $('lista-salvos').innerHTML = lista.map((b) => {
-    const capa = b.fotos[0] ? `<img src="${esc(b.fotos[0])}" alt="" loading="lazy">` : '<span>exemplo sem foto</span>';
-    const situacao = b.temProjeto
-      ? `<span class="chip ok">receita pronta</span> <p>${b.validas}/${b.partes} partes válidas · ${b.livresPelaIA}/${b.livres} livres pela IA</p>`
-      : `<span class="chip warn">só análise</span> <p>receita ainda não gerada (npm run projetos)</p>`;
+    const capa = b.fotos[0] ? `<img src="${esc(b.fotos[0])}" alt="" loading="lazy">` : '<span>sem foto</span>';
+    const boneco = b.nome.replace(/-malha$/, '');
+    const nota = b.nota === undefined ? '' : `<span class="chip ${b.nota >= 0.85 ? 'ok' : b.nota >= 0.6 ? 'warn' : 'bad'}" title="Pontos da receita a menos de 0,5 cm da malha 3D">receita × malha ${pct(b.nota)}</span>`;
+    const situacao = b.temProjeto ? `${nota} <span class="chip ${b.validas === b.partes ? 'ok' : 'bad'}">${b.validas}/${b.partes} peças válidas</span>` : '<span class="chip warn">sem receita</span>';
+    const quando = b.geradoEm ? new Date(b.geradoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
     return `<div class="salvo"><div class="capa">${capa}</div><div class="info">
-      <h3>${esc(b.nome)}</h3><p>${String(b.alturaTotalCm).replace('.', ',')} cm · ${b.partes} partes · ${b.livres} livres · ${b.fotos.length} foto(s)</p>
-      ${situacao}
+      <h3>${esc(boneco)}</h3><p>${String(b.alturaTotalCm).replace('.', ',')} cm · ${b.partes} peça(s) · ${b.fotos.length} foto(s)${quando ? ` · ${esc(quando)}` : ''}</p>
+      <p class="ia">${b.ia ? `IA: ${esc(b.ia)}` : ''}</p>
+      <p>${situacao}</p>
       <div class="botoes">
         ${b.temProjeto ? `<button class="primario" data-ver="${esc(b.nome)}">Ver receita e 3D</button>` : ''}
-        <button class="secundario" data-ajustar="${esc(b.nome)}">Ajustar partes</button>
+        <button class="secundario perigo" data-excluir="${esc(b.nome)}">Excluir</button>
       </div></div></div>`;
   }).join('');
 }
 
 $('lista-salvos').addEventListener('click', async (e) => {
-  const ver = e.target.dataset?.ver;
-  const ajustar = e.target.dataset?.ajustar;
-  if (!ver && !ajustar) return;
+  const { ver, excluir } = e.target.dataset ?? {};
+  if (!ver && !excluir) return;
+  if (excluir) {
+    const boneco = excluir.replace(/-malha$/, '');
+    if (!confirm(`Excluir "${boneco}"? Apaga as fotos, a malha 3D e a receita deste boneco. Não dá para desfazer.`)) return;
+  }
   ocupado(e.target, true);
   try {
-    estado.nome = ver || ajustar;
-    estado.notaAnterior = null;
-    if (ver) {
-      const s = await api(`/api/salvos/${encodeURIComponent(ver)}`);
-      estado.projeto = s.projeto;
-      estado.analise = s.analise;
-      estado.bruta = s.bruta;
-      mostrarResultado(s.projeto, s.fotos.map((f) => `/fotos/${f.split('/').map(encodeURIComponent).join('/')}`));
-    } else {
-      abrirAjuste(await api(`/api/salvos/${encodeURIComponent(ajustar)}/analise`));
-      estado.urlsFotos = estado.salvos?.find((b) => b.nome === ajustar)?.fotos ?? [];
-      atualizarSemelhanca('semelhanca-ajuste');
+    if (ver) await abrirSalvo(ver);
+    else {
+      const r = await fetch(`/api/salvos/${encodeURIComponent(excluir)}`, { method: 'DELETE' });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.erro || `Erro ${r.status}`);
+      if (estado.nome === excluir) $('etapa-resultado').hidden = true;
+      await carregarSalvos();
     }
   } catch (erro) {
     alert(erro.message);
@@ -1270,12 +819,7 @@ iniciar().then(async () => {
   const ver = new URLSearchParams(location.search).get('ver');
   if (ver) {
     try {
-      const s = await api(`/api/salvos/${encodeURIComponent(ver)}`);
-      estado.nome = ver;
-      estado.projeto = s.projeto;
-      estado.analise = s.analise;
-      estado.bruta = s.bruta;
-      mostrarResultado(s.projeto, s.fotos.map((f) => `/fotos/${f.split('/').map(encodeURIComponent).join('/')}`));
+      await abrirSalvo(ver);
     } catch (e) {
       $('msg-foto').className = 'msg erro';
       $('msg-foto').textContent = e.message;

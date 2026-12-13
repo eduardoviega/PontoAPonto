@@ -7,6 +7,7 @@
 //   GET  /api/salvos      → bonecos com análise e/ou projeto salvos (seção "Resultados salvos")
 //   GET  /api/salvos/<nome>          → projeto salvo (receitas, validação, prévia 3D), sem chamar a IA
 //   GET  /api/salvos/<nome>/analise  → só a análise (para ajustar e gerar de novo)
+//   DELETE /api/salvos/<nome>        → apaga tudo do boneco (fotos, leitura, malha, receita)
 //   POST /api/revisar                → revisão visual: fotos + vistas do 3D → diferenças com correções
 //   GET  /fotos/<arquivo>            → fotos de teste (só imagens da pasta fotos/)
 //   POST /api/analisar    → { imagens: [{ base64, tipo }] (1 a 5), alturaTotalCm, observacao? } → resultado da visão
@@ -28,7 +29,8 @@ import { ehPrincipal } from './principal.ts';
 import { ajustarAsFotos, segmentacaoSalva, semelhanca } from './piloto/servico.ts';
 import { PASTA_FOTOS, fotosDoBoneco, lerAnalise, lerProjetoSalvo, listarAnalises } from './projetos.ts';
 import { VISTAS_REVISAO, revisarPrevia, type VistaRevisao } from './ia/revisao.ts';
-import { ErroTarefa, iniciarTarefa, tarefaDe } from './zero/tarefas.ts';
+import { ErroTarefa, iniciarTarefa, tarefaDe, tarefaRodando } from './zero/tarefas.ts';
+import { bonecoDaReceita, excluirBoneco, infoMalha } from './zero/salvos.ts';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = join(RAIZ, 'web');
@@ -93,6 +95,7 @@ function listarSalvos() {
   return listarAnalises().filter(({ nome }) => nome.endsWith('-malha')).map(({ nome, arquivo }) => {
     const analise = lerAnalise(arquivo);
     const p = lerProjetoSalvo(nome);
+    const info = infoMalha(nome, RAIZ);
     const livres = analise.partes.filter((x) => x.tipo === 'livre').length;
     return {
       nome,
@@ -101,6 +104,8 @@ function listarSalvos() {
       livres,
       fotos: fotosDoBoneco(nome).map((f) => `/fotos/${f.split('/').map(encodeURIComponent).join('/')}`),
       temProjeto: !!p,
+      ...(info.conferencia ? { nota: info.conferencia.nota } : {}),
+      ...(info.ia ? { ia: info.ia } : {}),
       ...(p
         ? {
             geradoEm: p.geradoEm,
@@ -237,13 +242,21 @@ export function criarServidor(ia: ModeloIA | undefined) {
         return responder(res, 200, t);
       }
       if (req.method === 'GET' && url.pathname === '/api/salvos') return responder(res, 200, listarSalvos());
+      const excluir = req.method === 'DELETE' ? url.pathname.match(/^\/api\/salvos\/([a-z0-9-]+)$/) : null;
+      if (excluir) {
+        const boneco = bonecoDaReceita(excluir[1]!);
+        if (tarefaRodando()?.nome === boneco) throw new ErroHTTP(409, `"${boneco}" ainda está sendo gerado. Espere terminar.`);
+        const apagados = excluirBoneco(boneco, RAIZ);
+        if (!apagados.length) throw new ErroHTTP(404, `Nada salvo com o nome "${boneco}".`);
+        return responder(res, 200, { boneco, apagados: apagados.length });
+      }
       const salvo = req.method === 'GET' ? url.pathname.match(/^\/api\/salvos\/([a-z0-9-]+)(\/analise)?$/) : null;
       if (salvo) {
         const [, nome, soAnalise] = salvo;
         if (!soAnalise) {
           const p = lerProjetoSalvo(nome!);
           if (!p) throw new ErroHTTP(404, `O boneco "${nome}" ainda não tem receita salva. Rode "npm run projetos".`);
-          return responder(res, 200, p);
+          return responder(res, 200, { ...p, ...infoMalha(nome!, RAIZ) });
         }
         const a = listarAnalises().find((x) => x.nome === nome);
         if (!a) throw new ErroHTTP(404, `Não há análise salva para "${nome}".`);

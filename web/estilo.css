@@ -70,47 +70,8 @@ button.secundario.ocupado::after { border-color: var(--accent); border-right-col
 .msg.erro, .erros li { color: var(--bad); }
 .erros { padding-left: 1.2rem; }
 
-.linha-total { display: flex; align-items: center; gap: 10px; }
-.linha-total input { width: 100px; }
-.partes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 14px; }
-.parte { border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 10px; background: var(--bg); }
-.parte.duvida { border-color: var(--warn); }
-.parte-cab { display: flex; gap: 8px; align-items: center; }
-.parte-cab input { font-weight: 600; }
-.parte-cab button { padding: 6px 10px; }
-.grade { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
-.grade label { display: grid; gap: 3px; font-size: .75rem; color: var(--muted); font-weight: 600; min-width: 0; }
-.grade .largo { grid-column: 1 / -1; }
-.grade .check { display: flex; align-items: center; gap: 6px; font-size: .8rem; }
-.conferencia { margin: 0; font-size: .8rem; color: var(--warn); }
-.conferencia.ok { color: var(--muted); }
-h3.sub { margin: 18px 0 8px; font-size: 1rem; }
-h3.sub small { font-weight: 400; color: var(--muted); font-size: .8rem; }
-.tecnicas { font-size: .75rem; color: var(--muted); }
 .vistas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .vistas button { padding: 5px 10px; font-size: .8rem; }
-.revisao h3 { margin: 0 0 6px; }
-.revisao .dif { border-top: 1px solid var(--line); padding: 8px 0; }
-.revisao .dif b { margin-right: 6px; }
-.revisao .dif label { display: flex; gap: 8px; align-items: baseline; margin: 4px 0 0 12px; font-weight: 400; }
-.revisao .recusada { color: var(--muted); margin-left: 12px; font-size: .9em; }
-.diagnostico { margin: 18px 0; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--bg); }
-.diagnostico summary { cursor: pointer; font-weight: 700; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.tab-diag { overflow-x: auto; margin-top: 10px; }
-.tab-diag table { border-collapse: collapse; font-size: .78rem; min-width: 1100px; width: 100%; }
-.tab-diag th, .tab-diag td { text-align: left; vertical-align: top; padding: 7px 8px; border-bottom: 1px solid var(--line); }
-.tab-diag th { color: var(--muted); font-weight: 600; }
-.tab-diag td:first-child { min-width: 130px; font-weight: 600; }
-.tab-diag td small { display: block; color: var(--muted); font-weight: 400; }
-.tab-diag tr { cursor: pointer; }
-.tab-diag tr:hover td, .tab-diag tr.selecionada td { background: var(--accent-soft); }
-.tab-diag .achado { margin-top: 5px; padding-left: 6px; border-left: 3px solid; }
-.tab-diag .achado.info { opacity: .75; }
-.falha { display: inline-block; font-size: .7rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
-.falha.leitura, .achado.leitura { color: #7d55b0; border-color: #7d55b0; }
-.falha.representacao, .achado.representacao { color: var(--warn); border-color: var(--warn); }
-.falha.calculo, .achado.calculo { color: var(--bad); border-color: var(--bad); }
-.falha.posicao, .achado.posicao { color: #2f7fbf; border-color: #2f7fbf; }
 span.falha { background: var(--surface); border: 1px solid; }
 
 .salvos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 12px; align-items: start; }
@@ -156,16 +117,6 @@ details li { font-size: .8rem; }
   #cena { height: 320px; }
 }
 
-/* Semelhança com as fotos (piloto "medir a foto") */
-.semelhanca { display: grid; gap: 6px; margin: 12px 0; }
-.semelhanca .geral { font: 600 1.05rem/1.2 var(--body); }
-.semelhanca .geral b { font-size: 1.4rem; }
-.semelhanca .peca { display: grid; grid-template-columns: minmax(90px, 160px) 1fr 3.5em; align-items: center; gap: 8px; font-size: .85rem; }
-.semelhanca .barra { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
-.semelhanca .barra span { display: block; height: 100%; background: var(--ok); }
-.semelhanca .barra span.media { background: var(--warn); }
-.semelhanca .barra span.baixa { background: #c8322f; }
-.semelhanca .delta { color: var(--muted); font-size: .8rem; }
 
 /* Alternativa "do zero": gerar pela malha 3D */
 .bloco-malha { margin-top: .5rem; }
@@ -174,3 +125,18 @@ details li { font-size: .8rem; }
 .bloco-malha input[type="text"], .bloco-malha select { width: 100%; }
 .progresso-malha { font-size: .88em; max-height: 14rem; overflow: auto; padding-left: 1.2rem; }
 .progresso-malha li { margin: .15rem 0; }
+
+/* Resultado da malha: nota receita × malha, tabela de peças clicável, progresso com tempo. */
+.ia-receita { margin: 0; font-size: .82rem; color: var(--muted); }
+.conferencia-malha { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.conferencia-malha p { margin: 0; font-size: .8rem; color: var(--muted); }
+.conferencia-malha .nota { font: 700 1.7rem/1 var(--body); padding: 8px 10px; border-radius: 10px; }
+.nota.ok { background: var(--ok-soft); color: var(--ok); } .nota.warn { background: var(--warn-soft); color: var(--warn); } .nota.bad { background: var(--bad-soft); color: var(--bad); }
+#tabela-validacao tr { cursor: pointer; }
+#tabela-validacao tr:hover td, #tabela-validacao tr.selecionada td { background: var(--accent-soft); }
+#tabela-validacao .qtd { color: var(--muted); font-size: .85em; }
+.salvo .ia { font-size: .75rem; }
+.salvo button.perigo { color: var(--bad); }
+.salvo button.perigo:hover { background: var(--bad-soft); }
+.progresso-malha li.atual { font-weight: 600; }
+.progresso-malha .tempo { font-weight: 400; color: var(--muted); }

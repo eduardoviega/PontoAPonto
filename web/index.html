@@ -30,7 +30,7 @@
     <!-- Resultados salvos (análises das fotos e receitas já geradas: abrir não chama a IA) -->
     <section class="etapa" id="salvos" hidden>
       <div class="etapa-cab"><h2>Resultados salvos</h2></div>
-      <p class="dica">Bonecos já analisados. Abrir uma receita salva mostra a validação e a prévia 3D ao lado das fotos, sem gastar cota da IA.</p>
+      <p class="dica">Bonecos já gerados. Abrir uma receita salva mostra a conferência com a malha e a prévia 3D ao lado das fotos, sem gastar cota da IA. Excluir apaga tudo do boneco, para gerar de novo com o mesmo nome.</p>
       <div class="salvos" id="lista-salvos"></div>
     </section>
 
@@ -62,36 +62,16 @@
               <button id="btn-malha" class="primario" disabled>Gerar pela malha 3D</button>
             </div>
             <ol class="progresso-malha" id="progresso-malha" aria-live="polite"></ol>
+            <p class="dica" id="tempo-malha"></p>
           </div>
           <p class="msg" id="msg-foto" role="status"></p>
         </div>
       </div>
     </section>
 
-    <!-- 2. Ajuste -->
-    <section class="etapa" id="etapa-ajuste" hidden>
-      <div class="etapa-cab"><span class="n">2</span><h2>Confira as partes</h2></div>
-      <p class="dica">A IA leu estas partes na foto. Corrija o que estiver errado; partes com <span class="chip baixa">confiança baixa</span> merecem mais atenção.</p>
-      <div class="linha-total">
-        <label for="altura-total">Altura total (cm)</label>
-        <input id="altura-total" type="number" min="1" max="200" step="0.5">
-      </div>
-      <div id="partes" class="partes"></div>
-      <h3 class="sub">Detalhes <small>olhos de segurança, bordados, feltro e botões (não têm receita)</small></h3>
-      <div id="detalhes" class="partes"></div>
-      <div class="semelhanca" id="semelhanca-ajuste" hidden aria-live="polite"></div>
-      <div class="acoes">
-        <button id="btn-adicionar" class="secundario">+ Adicionar parte</button>
-        <button id="btn-adicionar-detalhe" class="secundario">+ Adicionar detalhe</button>
-        <label class="check"><input id="usar-ia" type="checkbox" checked> IA escreve as partes livres</label>
-        <button id="btn-gerar" class="primario">Gerar receita</button>
-      </div>
-      <ul class="msg erros" id="msg-ajuste" role="status"></ul>
-    </section>
-
-    <!-- 3. Resultado -->
+    <!-- 2. Resultado -->
     <section class="etapa" id="etapa-resultado" hidden>
-      <div class="etapa-cab"><span class="n">3</span><h2 id="titulo-resultado">Receita</h2>
+      <div class="etapa-cab"><span class="n">2</span><h2 id="titulo-resultado">Receita</h2>
         <div class="acoes direita">
           <button id="btn-copiar" class="secundario">Copiar markdown</button>
           <button id="btn-baixar" class="secundario">Baixar .md</button>
@@ -112,47 +92,19 @@
           <ul class="fotos-resultado" id="fotos-resultado" aria-label="Fotos do boneco"></ul>
         </div>
         <div class="validacao">
-          <h3>Validação</h3>
-          <table><thead><tr><th>Parte</th><th>Origem</th><th>Tentativas</th><th>Situação</th></tr></thead><tbody id="tabela-validacao"></tbody></table>
+          <p class="ia-receita" id="ia-receita"></p>
+          <div class="conferencia-malha" id="conferencia-malha" hidden>
+            <span class="nota" id="nota-malha"></span>
+            <p><b>Receita × malha 3D</b><br>dos pontos da prévia calculada das carreiras ficam a menos de 0,5 cm da
+              malha medida. É o código conferindo a própria receita, sem IA.</p>
+          </div>
+          <h3>Peças</h3>
+          <table><thead><tr><th>Peça</th><th>Carreiras</th><th>Maior volta</th><th title="Pontos da peça a menos de 0,5 cm da malha">× malha</th><th>Validador</th></tr></thead><tbody id="tabela-validacao"></tbody></table>
+          <p class="dica">Clique numa peça para destacá-la no 3D.</p>
           <div id="avisos-montagem"></div>
           <p class="uso" id="uso"></p>
         </div>
       </div>
-      <section class="diagnostico semelhanca-bloco" id="bloco-semelhanca" hidden aria-labelledby="titulo-semelhanca">
-        <h3 id="titulo-semelhanca">Semelhança com as fotos</h3>
-        <p class="dica">O código compara o 3D (calculado das carreiras) com o recorte de cada foto: a silhueta inteira e cada peça no próprio contorno.
-          Mude as medidas na tela de ajuste e a nota acompanha; ou deixe o código ajustar formato e posição sozinho.</p>
-        <div class="semelhanca" id="semelhanca-resultado"></div>
-        <div class="acoes">
-          <button id="btn-ajustar-fotos" class="primario">Ajustar às fotos</button>
-          <button id="btn-editar-medidas" class="secundario">Editar medidas</button>
-        </div>
-        <p class="msg" id="msg-semelhanca" role="status"></p>
-        <details id="passos-ajuste" hidden><summary>O que o ajuste mudou</summary><ol id="lista-passos"></ol></details>
-      </section>
-      <details class="diagnostico" id="bloco-diagnostico">
-        <summary>Diagnóstico por etapa <span id="diag-resumo"></span></summary>
-        <p class="dica">Cada linha segue uma parte ou um detalhe pelas etapas. Clique numa linha para destacá-la no 3D e compare com as fotos.
-          Os alertas dizem <b>onde</b> a fidelidade se perde:
-          <span class="falha leitura">leitura</span> a IA viu errado ·
-          <span class="falha representacao">representação</span> o formato não tem como dizer ·
-          <span class="falha calculo">cálculo</span> a receita não bate com a medida ·
-          <span class="falha posicao">posição</span> o encaixe no 3D é suposição do código.</p>
-        <p class="dica" id="diag-bruta"></p>
-        <div class="tab-diag"><table>
-          <thead><tr><th>Elemento</th><th>1. Visão (IA)</th><th>2. Conversão</th><th>3. Conferência</th><th>4. Receita</th><th>5. Prévia 3D</th></tr></thead>
-          <tbody id="tabela-diagnostico"></tbody>
-        </table></div>
-      </details>
-      <section class="diagnostico revisao" id="bloco-revisao" aria-labelledby="titulo-revisao" hidden>
-        <h3 id="titulo-revisao">Revisão visual</h3>
-        <p class="dica">A IA compara as fotos com o 3D (frente, lado e costas) e aponta o que está diferente, com a correção de cada campo.
-          Nada muda sozinho: marque o que aplicar e a receita é gerada de novo. Gasta 1 chamada à IA.</p>
-        <button id="btn-revisar">Revisar com a IA</button>
-        <p class="msg" id="msg-revisao" role="status"></p>
-        <div id="lista-revisao"></div>
-        <button id="btn-aplicar-revisao" hidden>Aplicar marcadas e gerar de novo</button>
-      </section>
       <article class="receita" id="receita"></article>
     </section>
   </main>
