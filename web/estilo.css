@@ -171,6 +171,6 @@ details li { font-size: .8rem; }
 .bloco-malha { margin-top: .5rem; }
 .bloco-malha summary { cursor: pointer; font-weight: 600; }
 .bloco-malha .dica { font-size: .9em; opacity: .85; }
-.bloco-malha input[type="text"] { width: 100%; }
+.bloco-malha input[type="text"], .bloco-malha select { width: 100%; }
 .progresso-malha { font-size: .88em; max-height: 14rem; overflow: auto; padding-left: 1.2rem; }
 .progresso-malha li { margin: .15rem 0; }

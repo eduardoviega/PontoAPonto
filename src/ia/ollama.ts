@@ -38,6 +38,22 @@ async function reduzir(img: Imagem, ladoMax: number): Promise<string> {
   return buf.toString('base64');
 }
 
+/** O Ollama está no ar e com o modelo baixado? (resposta rápida para a interface; não carrega o modelo) */
+export async function verificarOllama(opcoes: { modelo?: string; url?: string; fetch?: typeof fetch } = {}): Promise<{ ok: boolean; motivo?: string }> {
+  const env = process.env;
+  const modelo = opcoes.modelo ?? env.OLLAMA_MODELO?.trim() ?? MODELO_OLLAMA_PADRAO;
+  const url = (opcoes.url ?? env.OLLAMA_URL?.trim() ?? 'http://127.0.0.1:11434').replace(/\/+$/, '');
+  try {
+    const r = await (opcoes.fetch ?? fetch)(`${url}/api/tags`, { signal: AbortSignal.timeout(1500) });
+    const dados = (await r.json()) as { models?: { name?: string; model?: string }[] };
+    const nomes = (dados.models ?? []).flatMap((m) => [m.name, m.model]).filter(Boolean) as string[];
+    const tem = nomes.some((n) => n === modelo || n === `${modelo}:latest`);
+    return tem ? { ok: true } : { ok: false, motivo: `modelo ${modelo} não baixado (rode: ollama pull ${modelo})` };
+  } catch {
+    return { ok: false, motivo: 'Ollama fora do ar (abra o Ollama)' };
+  }
+}
+
 export function criarModeloOllama(opcoes: OpcoesOllama = {}): ModeloIA {
   const env = process.env;
   const modelo = opcoes.modelo ?? env.OLLAMA_MODELO?.trim() ?? MODELO_OLLAMA_PADRAO;

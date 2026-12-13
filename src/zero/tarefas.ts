@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import type { Imagem } from '../ia/cliente.ts';
+import type { Imagem, Provedor } from '../ia/cliente.ts';
 import { PASTA_FOTOS, RAIZ } from '../projetos.ts';
 import { nomeValido } from './completo.ts';
 
@@ -53,7 +53,7 @@ export function fotosExistem(nome: string, pasta = PASTA_FOTOS): boolean {
  * Começa a tarefa: valida, salva as fotos e roda o fluxo completo. Lança ErroTarefa (com o status HTTP) quando não
  * dá para começar.
  */
-export async function iniciarTarefa(nome: string, alturaCm: number, imagens: readonly Imagem[]): Promise<Tarefa> {
+export async function iniciarTarefa(nome: string, alturaCm: number, imagens: readonly Imagem[], provedor?: Provedor): Promise<Tarefa> {
   if (!nomeValido(nome)) throw new ErroTarefa(400, 'Nome inválido: use letras minúsculas, números e hífens (ex.: gato-12cm).');
   if (!(alturaCm > 0 && alturaCm <= 200)) throw new ErroTarefa(400, 'Informe a altura desejada em cm (entre 1 e 200).');
   const outra = tarefaRodando();
@@ -65,7 +65,8 @@ export async function iniciarTarefa(nome: string, alturaCm: number, imagens: rea
   tarefas.set(nome, t);
   const filho = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', 'src/zero/completo.ts', nome, '--altura', String(alturaCm)], {
     cwd: RAIZ,
-    env: { ...process.env, PYTHONIOENCODING: 'utf-8', HF_HUB_OFFLINE: process.env.HF_HUB_OFFLINE ?? '1' },
+    // O provedor escolhido vale para o processo inteiro (todas as etapas com IA usam o mesmo).
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8', HF_HUB_OFFLINE: process.env.HF_HUB_OFFLINE ?? '1', ...(provedor ? { AMIGURUMI_PROVEDOR: provedor } : {}) },
   });
   let resto = '';
   const receber = (dado: Buffer): void => {

@@ -290,7 +290,9 @@ export function converterRespostaVisao(valor: unknown, alturaTotalCm: number): u
     }),
     ...(Array.isArray(valor.detalhes) && valor.detalhes.length
       ? {
-          detalhes: valor.detalhes.map((d: unknown) => {
+          // Detalhe com o mesmo id de uma parte é a mesma coisa listada duas vezes (o modelo local pôs os olhos do
+          // Pou nas partes e nos detalhes, e insistiu nas 3 tentativas): fica a parte.
+          detalhes: valor.detalhes.filter((d: unknown) => !(ehObj(d) && (valor.partes as unknown[]).some((p) => ehObj(p) && p.id === d.id))).map((d: unknown) => {
             if (!ehObj(d)) return d;
             const { tamanhoMm, larguraMm, rotacaoGraus, camadas, presaEm, local, alturaPct, anguloGraus, ...resto } = d;
             const tamanhoCm = typeof tamanhoMm === 'number' ? umaCasa(tamanhoMm / 10) : tamanhoMm;

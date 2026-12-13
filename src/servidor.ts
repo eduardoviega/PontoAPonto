@@ -21,7 +21,7 @@ import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validarAnalise } from './schema-partes.ts';
 import { MAX_FOTOS, analisarFoto } from './ia/visao.ts';
-import { modeloDoAmbiente, modelosUsados } from './ia/cliente.ts';
+import { ehProvedor, modeloDoAmbiente, modelosUsados, provedorPadrao, situacaoDosProvedores } from './ia/cliente.ts';
 import type { Imagem, ModeloIA, TipoImagem } from './ia/cliente.ts';
 import { gerarProjeto } from './pipeline.ts';
 import { ehPrincipal } from './principal.ts';
@@ -145,7 +145,11 @@ export function criarServidor(ia: ModeloIA | undefined) {
     const url = new URL(req.url ?? '/', 'http://localhost');
     try {
       if (req.method === 'GET' && url.pathname === '/api/status') {
-        return responder(res, 200, { iaDisponivel: !!ia, modelo: ia?.nome ?? null });
+        // Provedores que dá para escolher na interface (Gemini e local) e o padrão do .env.
+        const provedores = await situacaoDosProvedores();
+        return responder(res, 200, {
+          iaDisponivel: provedores.some((p) => p.disponivel), modelo: ia?.nome ?? null, padrao: provedorPadrao(), provedores,
+        });
       }
       if (req.method === 'GET' && url.pathname === '/api/exemplo') {
         return responder(res, 200, JSON.parse(await readFile(join(RAIZ, 'exemplos', 'urso.partes.json'), 'utf8')));
@@ -211,11 +215,15 @@ export function criarServidor(ia: ModeloIA | undefined) {
       }
       // Alternativa "do zero": fotos novas → malha 3D → receita (roda em segundo plano; a tela acompanha).
       if (req.method === 'POST' && url.pathname === '/api/malha') {
-        if (!ia) throw new ErroHTTP(503, 'A IA não está configurada no servidor: o provedor do .env (AMIGURUMI_PROVEDOR) não tem chave. Corrija e reinicie.');
         const c = await lerJSON(req);
+        // A pessoa escolhe na interface: Gemini (nuvem) ou local (Ollama). A geração inteira usa só esse.
+        const provedor = c.provedor === undefined ? provedorPadrao() : c.provedor;
+        if (!ehProvedor(provedor) || provedor === 'claude') throw new ErroHTTP(400, 'Provedor de IA inválido: use "gemini" ou "ollama".');
+        const situacao = (await situacaoDosProvedores()).find((p) => p.id === provedor)!;
+        if (!situacao.disponivel) throw new ErroHTTP(503, `${situacao.nome} indisponível: ${situacao.motivo}.`);
         const imagens = lerImagens(c);
         try {
-          const t = await iniciarTarefa(String(c.nome ?? '').trim().toLowerCase(), Number(c.alturaTotalCm), imagens);
+          const t = await iniciarTarefa(String(c.nome ?? '').trim().toLowerCase(), Number(c.alturaTotalCm), imagens, provedor);
           return responder(res, 202, t);
         } catch (e) {
           if (e instanceof ErroTarefa) throw new ErroHTTP(e.status, e.message);
@@ -262,6 +270,6 @@ if (ehPrincipal(import.meta.url)) {
   });
   servidor.listen(porta, () => {
     console.log(`Amigurumi rodando em http://localhost:${porta}`);
-    console.log(ia ? `IA configurada: ${ia.nome}.` : 'Sem IA: o provedor escolhido no .env (AMIGURUMI_PROVEDOR) não tem chave. A geração pela malha fica desligada.');
+    console.log(ia ? `IA padrão: ${ia.nome} (a interface deixa trocar para a local).` : 'O provedor padrão do .env não tem chave; a interface ainda deixa escolher a IA local.');
   });
 }

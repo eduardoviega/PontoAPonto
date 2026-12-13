@@ -56,3 +56,20 @@ test('Ollama: decisões fechadas viram um JSON só; a escolha vale 1', async () 
   assert.deepEqual(r.respostas.aberta, { tipo: 'simnao', probSim: 1 });
   assert.equal(r.respostas.qtd, undefined, 'opção fora da lista fica sem resposta');
 });
+
+test('verificarOllama: no ar com o modelo, sem o modelo, fora do ar', async () => {
+  const { verificarOllama } = await import('../src/ia/ollama.ts');
+  const tags = (nomes: string[]) => (async () => resposta({ models: nomes.map((name) => ({ name, model: name })) })) as typeof fetch;
+  assert.deepEqual(await verificarOllama({ modelo: 'qwen2.5vl:7b', fetch: tags(['qwen2.5vl:7b']) }), { ok: true });
+  assert.match((await verificarOllama({ modelo: 'qwen2.5vl:7b', fetch: tags(['llama3:8b']) })).motivo!, /ollama pull qwen2\.5vl:7b/);
+  assert.match((await verificarOllama({ fetch: (async () => { throw new TypeError('x'); }) as typeof fetch })).motivo!, /fora do ar/);
+});
+
+test('visão: detalhe com o mesmo id de uma parte é a mesma coisa listada duas vezes (fica a parte)', async () => {
+  const { converterRespostaVisao } = await import('../src/ia/visao.ts');
+  const a = converterRespostaVisao({
+    partes: [{ id: 'corpo', presaEm: '' }, { id: 'olho', presaEm: 'corpo' }],
+    detalhes: [{ id: 'olho', presaEm: 'corpo' }, { id: 'boca', presaEm: 'corpo' }],
+  }, 8) as { detalhes: { id: string }[] };
+  assert.deepEqual(a.detalhes.map((d) => d.id), ['boca']);
+});

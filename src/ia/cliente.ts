@@ -229,18 +229,31 @@ export function criarModeloClaude(opcoes: OpcoesClaude = {}): ModeloIA {
   };
 }
 
+/** Provedores de IA. Uma geração usa um só, do começo ao fim (não mistura). */
+export const PROVEDORES = ['gemini', 'ollama', 'claude'] as const;
+export type Provedor = (typeof PROVEDORES)[number];
+export const ehProvedor = (x: unknown): x is Provedor => typeof x === 'string' && (PROVEDORES as readonly string[]).includes(x);
+
+/** Provedor padrão: AMIGURUMI_PROVEDOR no .env; sem ele, o Gemini. */
+export function provedorPadrao(env: NodeJS.ProcessEnv = process.env): Provedor {
+  const p = env.AMIGURUMI_PROVEDOR?.trim().toLowerCase();
+  return ehProvedor(p) ? p : 'gemini';
+}
+
 /**
- * IA conforme o .env da raiz do projeto. AMIGURUMI_PROVEDOR escolhe o provedor da rodada inteira, sem misturar:
- * - ollama (padrão): modelo local (qwen2.5vl:7b), sem chave e sem cota;
- * - gemini: precisa de GEMINI_API_KEY (com a reserva automática entre os modelos do Gemini);
+ * IA do provedor pedido (padrão: provedorPadrao), lendo antes o .env da raiz do projeto:
+ * - gemini: precisa de GEMINI_API_KEY. Com GEMINI_PAGO=1 (faturamento ativo na chave) usa só o GEMINI_MODELO
+ *   (padrão gemini-4-hydrogen), sem limite diário e sem cair para modelos mais fracos; sem ele, a reserva
+ *   automática entre os modelos da camada gratuita (20 pedidos por dia por modelo);
+ * - ollama: modelo local (qwen2.5vl:7b), sem chave;
  * - claude: precisa de ANTHROPIC_API_KEY.
- * `undefined` se o provedor escolhido não tem chave (o sistema segue sem IA onde der).
+ * `undefined` se o provedor pedido não tem chave.
  */
-export async function modeloDoAmbiente(opcoes: { arquivoEnv?: string | null } = {}): Promise<ModeloIA | undefined> {
+export async function modeloDoAmbiente(opcoes: { arquivoEnv?: string | null; provedor?: Provedor } = {}): Promise<ModeloIA | undefined> {
   // As chaves podem estar no .env da raiz do projeto (null = não ler o arquivo, usado nos testes).
   if (opcoes.arquivoEnv !== null) carregarEnv(opcoes.arquivoEnv ?? ARQUIVO_ENV);
   const env = process.env;
-  const provedor = env.AMIGURUMI_PROVEDOR?.trim().toLowerCase() || 'ollama';
+  const provedor = opcoes.provedor ?? provedorPadrao(env);
   const temGemini = !!(env.GEMINI_API_KEY || env.GOOGLE_API_KEY);
   const temClaude = !!(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_PROFILE);
   try {
@@ -249,12 +262,50 @@ export async function modeloDoAmbiente(opcoes: { arquivoEnv?: string | null } = 
       return criarModeloOllama();
     }
     if (provedor === 'claude') return temClaude ? criarModeloClaude() : undefined;
-    if (provedor === 'gemini' && temGemini) {
-      const { criarModeloGeminiComReserva } = await import('./gemini.ts');
-      return criarModeloGeminiComReserva();
+    if (!temGemini) return undefined;
+    const { criarModeloGeminiComReserva, MODELO_GEMINI_PADRAO } = await import('./gemini.ts');
+    if (geminiPago(env)) {
+      const { abrirCota } = await import('./cota.ts');
+      // Pago: um modelo só, sem limite diário (a cota em memória só marca um 429 diário de verdade).
+      return criarModeloGeminiComReserva({
+        modelos: [env.GEMINI_MODELO?.trim() || MODELO_GEMINI_PADRAO],
+        cota: abrirCota({ arquivo: null, limite: Number.POSITIVE_INFINITY }),
+        pago: true,
+      });
     }
-    return undefined;
+    return criarModeloGeminiComReserva();
   } catch {
     return undefined;
   }
+}
+
+export const geminiPago = (env: NodeJS.ProcessEnv = process.env): boolean => /^(1|sim|true)$/i.test(env.GEMINI_PAGO?.trim() ?? '');
+
+export interface SituacaoProvedor {
+  id: Provedor;
+  /** Ex.: "Gemini · gemini-4-hydrogen (pago)", "Local · qwen2.5vl:7b". */
+  nome: string;
+  disponivel: boolean;
+  /** Por que não está disponível (para a interface). */
+  motivo?: string;
+}
+
+/** Gemini e local (o Claude fica só pelo .env): se dá para usar cada um agora. */
+export async function situacaoDosProvedores(): Promise<SituacaoProvedor[]> {
+  carregarEnv(ARQUIVO_ENV);
+  const env = process.env;
+  const temGemini = !!(env.GEMINI_API_KEY || env.GOOGLE_API_KEY);
+  const { verificarOllama, MODELO_OLLAMA_PADRAO } = await import('./ollama.ts');
+  const modeloLocal = env.OLLAMA_MODELO?.trim() || MODELO_OLLAMA_PADRAO;
+  const local = await verificarOllama();
+  const modeloGemini = env.GEMINI_MODELO?.trim() || 'gemini-4-hydrogen';
+  return [
+    {
+      id: 'gemini',
+      nome: geminiPago(env) ? `Gemini · ${modeloGemini} (pago)` : 'Gemini · camada gratuita (20 pedidos/dia por modelo)',
+      disponivel: temGemini,
+      ...(temGemini ? {} : { motivo: 'falta GEMINI_API_KEY no .env' }),
+    },
+    { id: 'ollama', nome: `Local · ${modeloLocal} (Ollama)`, disponivel: local.ok, ...(local.ok ? {} : { motivo: local.motivo }) },
+  ];
 }

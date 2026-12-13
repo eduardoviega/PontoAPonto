@@ -181,6 +181,8 @@ export interface OpcoesReserva extends Omit<OpcoesGemini, 'modelo'> {
   /** Ordem de preferência. Padrão: GEMINI_MODELOS (separados por vírgula) ou MODELOS_GEMINI_RESERVA, com GEMINI_MODELO na frente. */
   modelos?: string[];
   cota?: Cota;
+  /** Faturamento ativo (GEMINI_PAGO=1): o nome e as mensagens não falam em camada gratuita. */
+  pago?: boolean;
 }
 
 export function listaDeModelos(env: NodeJS.ProcessEnv = process.env): string[] {
@@ -209,7 +211,7 @@ export function criarModeloGeminiComReserva(opcoes: OpcoesReserva = {}): ModeloI
   return {
     get nome() {
       const m = disponivel();
-      return m ? `Gemini · ${m}` : 'Gemini · sem cota hoje';
+      return m ? `Gemini · ${m}${opcoes.pago ? ' (pago)' : ''}` : 'Gemini · sem cota hoje';
     },
     preco: { entrada: 0, saida: 0 },
     reservar(pedidos: number) {

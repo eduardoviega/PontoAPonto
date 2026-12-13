@@ -62,19 +62,33 @@ function ocupado(botao, sim) {
 async function iniciar() {
   try {
     const s = await api('/api/status');
-    estado.iaDisponivel = s.iaDisponivel;
-    $('status-ia').textContent = s.iaDisponivel ? `IA ligada · ${s.modelo}` : 'IA desligada (sem chave)';
-    $('status-ia').className = 'chip ' + (s.iaDisponivel ? 'ok' : 'warn');
+    estado.provedores = s.provedores ?? [];
+    // Escolha da IA (Gemini na nuvem ou local pelo Ollama); começa no padrão do .env, se estiver disponível.
+    const sel = $('provedor-ia');
+    sel.innerHTML = estado.provedores.map((p) =>
+      `<option value="${esc(p.id)}"${p.disponivel ? '' : ' disabled'}>${esc(p.nome)}${p.disponivel ? '' : ` — ${esc(p.motivo ?? 'indisponível')}`}</option>`).join('');
+    const padrao = estado.provedores.find((p) => p.id === s.padrao && p.disponivel) ?? estado.provedores.find((p) => p.disponivel);
+    if (padrao) sel.value = padrao.id;
+    atualizarIA();
   } catch {
     $('status-ia').textContent = 'servidor fora do ar';
     $('status-ia').className = 'chip bad';
   }
-  if (!estado.iaDisponivel) {
-    $('usar-ia').checked = false;
-    $('usar-ia').disabled = true;
-    $('msg-foto').textContent = 'Sem chave da API no servidor: a análise de foto fica desligada. Use o exemplo ou adicione as partes à mão.';
-  }
+  if (!estado.iaDisponivel) $('msg-foto').textContent = 'Nenhuma IA disponível: preencha GEMINI_API_KEY no .env ou abra o Ollama, e recarregue.';
 }
+
+/** IA escolhida no seletor: atualiza o chip do topo e o botão. */
+function atualizarIA() {
+  const p = (estado.provedores ?? []).find((x) => x.id === $('provedor-ia').value);
+  estado.iaDisponivel = !!p?.disponivel;
+  $('status-ia').textContent = p?.disponivel ? `IA · ${p.nome}` : 'IA indisponível';
+  $('status-ia').className = 'chip ' + (p?.disponivel ? 'ok' : 'warn');
+  $('dica-ia').textContent = p?.id === 'ollama'
+    ? 'Roda neste computador, sem internet e sem custo. Bem mais lenta (minutos por etapa) e, com o modelo atual, a leitura das fotos costuma sair pior.'
+    : 'Roda no Google. Mais rápida e mais fiel; as fotos são enviadas ao Gemini.';
+  atualizarBotaoMalha();
+}
+$('provedor-ia').addEventListener('change', atualizarIA);
 
 /** Reduz a foto para no máximo LADO_MAX px no lado maior e converte para JPEG. */
 async function reduzir(arquivo) {
@@ -146,7 +160,7 @@ $('btn-malha').addEventListener('click', async () => {
   mostrarProgressoMalha(['Enviando as fotos…']);
   try {
     await api('/api/malha', {
-      nome, alturaTotalCm: Number($('altura').value),
+      nome, alturaTotalCm: Number($('altura').value), provedor: $('provedor-ia').value,
       imagens: estado.fotos.map(({ base64, tipo }) => ({ base64, tipo })),
     });
     let t;

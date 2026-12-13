@@ -1,6 +1,7 @@
 // Alternativa "do zero" de ponta a ponta, para um boneco novo: das fotos à receita com montagem.
 //
-// Uso: npm run boneco <nome> [--altura 15] [--refazer] [--sem-ia]
+// Uso: npm run boneco <nome> [--altura 15] [--refazer] [--sem-ia] [--ia gemini|local]
+// --ia escolhe a IA da geração inteira (padrão: AMIGURUMI_PROVEDOR do .env, ou o Gemini).
 // Fotos: fotos/<nome>-1.jpg … -5.jpg (frente, costas e os dois lados dão a melhor malha; a ordem não importa).
 // A altura vem do nome ("gato-12cm" → 12 cm) ou de --altura.
 //
@@ -48,7 +49,8 @@ export async function bonecoCompleto(nome: string, op: OpcoesBoneco = {}): Promi
   if (fotos.length < 3) avisar(`Atenção: só ${fotos.length} foto(s). Com frente, costas e os dois lados a malha 3D fica bem mais fiel.`);
   const altura = op.altura ?? alturaDoNome(nome, 15);
   const ia = op.semIA ? undefined : await modeloDoAmbiente();
-  if (!op.semIA && !ia) throw new Error('Sem IA: o provedor escolhido no .env (AMIGURUMI_PROVEDOR) não tem chave. Use --sem-ia só se a visão e a segmentação já existirem.');
+  if (!op.semIA && !ia) throw new Error('Sem IA: o provedor escolhido (AMIGURUMI_PROVEDOR) não tem chave no .env. Use --sem-ia só se a visão e a segmentação já existirem.');
+  if (ia) avisar(`IA desta geração: ${ia.nome}`);
 
   // 1. Visão: o que é cada peça (nome, cor, detalhes) e a altura de verdade.
   const arqVisao = join('resultados/visao', `${nome}.partes.json`);
@@ -96,13 +98,16 @@ export async function bonecoCompleto(nome: string, op: OpcoesBoneco = {}): Promi
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const nome = args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--altura');
+  const nome = args.find((a) => !a.startsWith('--') && !['--altura', '--ia'].includes(args[args.indexOf(a) - 1] ?? ''));
   const i = args.indexOf('--altura');
   const altura = i >= 0 ? Number(args[i + 1]) : undefined;
-  if (!nome) {
-    console.error('Uso: npm run boneco <nome> [--altura 15] [--refazer] [--sem-ia]');
+  const j = args.indexOf('--ia');
+  if (!nome || (j >= 0 && !['gemini', 'local', 'ollama'].includes(args[j + 1] ?? ''))) {
+    console.error('Uso: npm run boneco <nome> [--altura 15] [--refazer] [--sem-ia] [--ia gemini|local]');
     process.exit(2);
   }
+  // Vale para todas as etapas (a segmentação abre a IA por conta própria).
+  if (j >= 0) process.env.AMIGURUMI_PROVEDOR = args[j + 1] === 'gemini' ? 'gemini' : 'ollama';
   try {
     await bonecoCompleto(nome, {
       ...(altura && altura > 0 ? { altura } : {}), refazer: args.includes('--refazer'), semIA: args.includes('--sem-ia'),

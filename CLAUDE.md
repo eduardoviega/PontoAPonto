@@ -58,6 +58,11 @@ A abordagem "só prompt" entra apenas como comparação na apresentação.
   as 4 formas não descrevem (ovo, gota, pera, sino); gerador sem IA (`gerarPerfil`) que confere a própria altura.
   Peça achatada: medidas da peça achatada como na foto (oval inclusive); achatada rasa demais vira aplique aberto.
   Diagnóstico separa "limite da tensão" (diferença menor que 2 carreiras ou o anel) de erro de cálculo.
+- IA local e escolha na interface (13/12/2026): a interface desta versão tem só "Gerar pela malha 3D", com um seletor
+  de IA por geração: Gemini (padrão, `AMIGURUMI_PROVEDOR`) ou local pelo Ollama (`qwen2.5vl:7b`, `src/ia/ollama.ts`,
+  libera a placa depois de cada pedido para o Hunyuan3D). Uma geração nunca mistura provedores. `GEMINI_PAGO=1` (chave
+  com faturamento) usa só o `GEMINI_MODELO`, sem limite diário e sem cair para modelos mais fracos. No teste real o
+  modelo local leu o Pou mal (corpo como esfera de 4 cm) e levou ~2 min por pedido.
 - Fotos: a interface reduz no navegador; o lote reduz com `sharp` (1600 px, JPEG).
 - Cota do Gemini gratuito: 20 pedidos/dia POR MODELO. Reserva automática entre 6 modelos (`MODELOS_GEMINI_RESERVA`,
   decidido em 08/12/2026), uso em `resultados/.cota-gemini.json`; o lote é retomável.
