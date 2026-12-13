@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { contar, eixoPrincipal, fatiar, iou, mascaraVazia, normalizar, pontosDa, preencherPoligono, type Ponto } from '../src/piloto/mascara.ts';
 import { notaSilhueta, silhuetaDaPrevia } from '../src/piloto/silhueta.ts';
 import { converterSegmentacao } from '../src/piloto/segmentacao.ts';
-import { medirAnalise } from '../src/piloto/medir.ts';
 import { montarPrevia } from '../src/previa.ts';
 import { gerarParte } from '../src/gerador.ts';
 import type { AnalisePartes, Parte } from '../src/tipos.ts';
@@ -41,61 +40,6 @@ test('a silhueta 3D de uma esfera bate com um círculo na foto', () => {
   assert.ok(notaSilhueta(foto, silhuetaDaPrevia(previa, 'frente'), 'frente') > 0.85);
 });
 
-test('medição: corpo vira perfil na escala da altura e o bico, visto de lado, aponta para a frente', () => {
-  const corpoF = circulo(500, 500, 300), corpoL = circulo(500, 500, 300);
-  const seg = converterSegmentacao({
-    partes: [{ id: 'corpo', nome: 'Corpo', quantidade: 1, construcao: 'volta', presaEm: '' }, { id: 'bico', nome: 'Bico', quantidade: 1, construcao: 'volta', presaEm: 'corpo' }],
-    fotos: [
-      { indice: 1, vista: 'frente', boneco: corpoF.flat(), partes: [{ id: 'corpo', copia: 0, inteira: true, pontos: corpoF.flat() }, { id: 'bico', copia: 0, inteira: true, pontos: circulo(500, 520, 60, 12).flat() }] },
-      { indice: 2, vista: 'lado-direito', boneco: corpoL.flat(), partes: [{ id: 'corpo', copia: 0, inteira: true, pontos: corpoL.flat() }, { id: 'bico', copia: 0, inteira: true, pontos: retangulo(150, 490, 240, 550).flat() }] },
-    ],
-  });
-  const base: AnalisePartes = {
-    alturaTotalCm: 12, partes: [
-      { id: 'corpo', nome: 'Corpo', tipo: 'primitiva', forma: 'esfera', cor: 'vermelho', quantidade: 1, dimensoesCm: { diametro: 10 }, posicao: { presaEm: null, local: '' }, confianca: 0.8 },
-      { id: 'bico', nome: 'Bico', tipo: 'primitiva', forma: 'cone', cor: 'amarelo', quantidade: 1, dimensoesCm: { diametro: 2, altura: 2 }, posicao: { presaEm: 'corpo', local: 'frente' }, confianca: 0.8 },
-    ],
-  } as AnalisePartes;
-  // Recorte do boneco de lado (como o do rembg): corpo + bico.
-  const mascaraLado = preencherPoligono(preencherPoligono(mascaraVazia(4), corpoL), retangulo(150, 490, 240, 550));
-  seg.fotos[1]!.mascara = mascaraLado;
-  const { analise } = medirAnalise(seg, base);
-  const corpo = analise.partes.find((p) => p.id === 'corpo')!;
-  assert.equal(corpo.tipo === 'primitiva' && corpo.forma, 'perfil');
-  assert.ok(Math.abs((corpo.dimensoesCm.altura ?? 0) - 12) < 0.5);
-  const maior = Math.max(...(corpo.dimensoesCm.perfil ?? []));
-  assert.ok(Math.abs(maior - 12) < 1, `diâmetro ${maior}`);
-  const bico = analise.partes.find((p) => p.id === 'bico')!;
-  assert.equal(bico.posicao.direcao, 'frente');
-  assert.ok(bico.posicao.anguloGraus !== undefined && (bico.posicao.anguloGraus < 20 || bico.posicao.anguloGraus > 340));
-  assert.ok(Math.abs((bico.dimensoesCm.altura ?? 0) - 1.8) < 0.5, `comprimento ${bico.dimensoesCm.altura}`);
-});
-
-test('degraus: curva suave quase não pesa, degrau pesa', async () => {
-  const { degraus } = await import('../src/piloto/ajuste.ts');
-  assert.ok(degraus([4, 5, 5.5, 5.5, 5, 4, 0]) < 0.5);
-  assert.ok(degraus([4, 8, 4, 8, 4, 0]) > 2);
-});
-
-test('ajuste: peça deslocada na foto puxa a peça do 3D para lá e não piora a nota', async () => {
-  const { ajustar } = await import('../src/piloto/ajuste.ts');
-  const corpo = circulo(500, 550, 300);
-  const olhoFoto = circulo(500, 220, 70, 12);
-  const seg = converterSegmentacao({
-    partes: [{ id: 'corpo', nome: 'Corpo', quantidade: 1, construcao: 'volta', presaEm: '' }, { id: 'bola', nome: 'Bola', quantidade: 1, construcao: 'volta', presaEm: 'corpo' }],
-    fotos: [{ indice: 1, vista: 'frente', boneco: [...corpo, ...olhoFoto].flat(), partes: [{ id: 'corpo', copia: 0, inteira: true, pontos: corpo.flat() }, { id: 'bola', copia: 0, inteira: true, pontos: olhoFoto.flat() }] }],
-  });
-  const analise: AnalisePartes = {
-    alturaTotalCm: 10, partes: [
-      { id: 'corpo', nome: 'Corpo', tipo: 'primitiva', forma: 'perfil', aberto: false, cor: 'rosa', quantidade: 1, dimensoesCm: { altura: 8, perfil: [5, 7, 8, 7, 5, 0] }, posicao: { presaEm: null, local: '' }, confianca: 1 },
-      { id: 'bola', nome: 'Bola', tipo: 'primitiva', forma: 'esfera', cor: 'branco', quantidade: 1, dimensoesCm: { diametro: 2 }, posicao: { presaEm: 'corpo', local: '', alturaRel: 0.6, anguloGraus: 0 }, confianca: 1 },
-    ],
-  } as AnalisePartes;
-  const r = ajustar(analise, seg, { passadas: 2 });
-  assert.ok(r.depois.nota >= r.antes.nota);
-  assert.ok((r.analise.partes[1]!.posicao.alturaRel ?? 0) > 0.6, 'a bola sobe em direção ao topo, como na foto');
-});
-
 test('triangulação de um polígono côncavo (L) cobre a área certa', async () => {
   const { triangular } = await import('../src/piloto/mascara.ts');
   const L: Ponto[] = [[0, 0], [4, 0], [4, 1], [1, 1], [1, 3], [0, 3]];
@@ -129,13 +73,6 @@ test('peça achatada com 2 pontas ganha a instrução de fazer as pontas e junt�
   const textos = r.carreiras.map((c) => c.obs ?? '').join(' ');
   assert.match(textos, /faça 2 pontas separadas/);
   assert.match(textos, /Junte as 2 pontas/);
-});
-
-test('ondulação: perfil de ovo é 0; perfil com cintura é recusado pelo ajuste', async () => {
-  const { ondulacao } = await import('../src/piloto/ajuste.ts');
-  assert.equal(ondulacao([3.6, 4.9, 5.3, 5.3, 5.2, 4.7, 4, 2.5, 0]), 0);
-  const cintura = ondulacao([5.1, 6, 5.7, 5.7, 5.9, 5.5, 4.9, 3.5, 0]);
-  assert.ok(cintura > 0.03, `cintura ${cintura}`);
 });
 
 test('peça principal esquecida pela IA vira a foto inteira, não o contorno do boneco (que pode estar errado)', () => {

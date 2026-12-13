@@ -190,3 +190,5 @@ td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
   .receita ul.carreiras li { grid-template-columns: 6.5em 1fr; }
   .receita ul.carreiras .total { grid-column: 2; text-align: left; }
 }
+.salvo.exemplo { grid-template-columns: 1fr; }
+.salvo .pecas { font-size: .75rem; color: var(--faint); }

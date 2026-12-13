@@ -904,6 +904,35 @@ async function carregarSalvos() {
   }).join('');
 }
 
+async function carregarExemplos() {
+  let lista = [];
+  try { lista = await api('/api/exemplos'); } catch { return; }
+  $('exemplos').hidden = lista.length === 0;
+  $('lista-exemplos').innerHTML = lista.map((x) => `<div class="salvo exemplo"><div class="info">
+      <h3>${esc(x.nome)}</h3>
+      <p>${String(x.alturaTotalCm).replace('.', ',')} cm · ${x.partes} peça(s) · ${x.detalhes} detalhe(s)</p>
+      <p class="pecas">${x.nomesDasPartes.map(esc).join(', ')}</p>
+      <div class="botoes"><button class="primario" data-exemplo="${esc(x.nome)}">Ver receita e 3D</button></div>
+    </div></div>`).join('');
+}
+
+$('lista-exemplos').addEventListener('click', async (e) => {
+  const nome = e.target.dataset?.exemplo;
+  if (!nome) return;
+  ocupado(e.target, true);
+  try {
+    const s = await api(`/api/exemplos/${encodeURIComponent(nome)}`);
+    estado.nome = `exemplo-${nome}`;
+    estado.projeto = s.projeto;
+    estado.analise = s.analise;
+    mostrarResultado(s.projeto, [], {});
+  } catch (erro) {
+    alert(erro.message);
+  } finally {
+    ocupado(e.target, false);
+  }
+});
+
 $('lista-salvos').addEventListener('click', async (e) => {
   const { ver, excluir } = e.target.dataset ?? {};
   if (!ver && !excluir) return;
@@ -930,7 +959,7 @@ $('lista-salvos').addEventListener('click', async (e) => {
 
 // ?ver=<nome> abre direto a receita salva de um boneco (ex.: ?ver=red-15cm).
 iniciar().then(async () => {
-  await carregarSalvos();
+  await Promise.all([carregarSalvos(), carregarExemplos()]);
   const ver = new URLSearchParams(location.search).get('ver');
   if (ver) {
     try {

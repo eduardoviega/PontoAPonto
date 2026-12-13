@@ -1,7 +1,7 @@
 {
   "name": "ponto-a-ponto",
   "version": "0.1.0",
-  "description": "Foto de boneco → receita de amigurumi (Junção B): visão com IA, gerador paramétrico, validador, montagem e prévia 3D.",
+  "description": "Fotos de um boneco → receita de amigurumi: malha 3D local, carreiras medidas pelo código, IA para nomes, cores, detalhes e montagem.",
   "type": "module",
   "private": true,
   "devDependencies": {
@@ -14,19 +14,13 @@
   "scripts": {
     "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
     "typecheck": "tsc --noEmit -p .",
-    "exemplo": "node --experimental-strip-types --no-warnings src/cli.ts exemplos/urso.partes.json",
-    "schema": "node --experimental-strip-types --no-warnings src/cli.ts --schema",
     "servidor": "node --experimental-strip-types --no-warnings src/servidor.ts",
-    "comparativo": "node --experimental-strip-types --no-warnings src/comparativo.ts exemplos/coelho.partes.json resultados/visao",
-    "visao": "node --experimental-strip-types --no-warnings src/lote-visao.ts fotos",
     "testar-ia": "node --experimental-strip-types --no-warnings src/testar-ia.ts",
     "segmentar": "node --experimental-strip-types --no-warnings src/piloto/segmentar.ts",
-    "piloto": "node --experimental-strip-types --no-warnings src/piloto/comparar.ts",
-    "recortar": ".venv/Scripts/python scripts/recortar.py",
-    "sam": ".venv/Scripts/python scripts/sam.py",
+    "recortar": ".venv-3d/Scripts/python scripts/recortar.py",
+    "sam": ".venv-3d/Scripts/python scripts/sam.py",
     "malha": "node --experimental-strip-types --no-warnings src/zero/executar.ts",
-    "boneco": "node --experimental-strip-types --no-warnings src/zero/completo.ts",
-    "projetos": "node --experimental-strip-types --no-warnings src/projetos.ts"
+    "boneco": "node --experimental-strip-types --no-warnings src/zero/completo.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

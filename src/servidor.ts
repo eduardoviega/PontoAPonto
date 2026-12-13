@@ -2,17 +2,16 @@
 // A chave da API fica só aqui, lida do ambiente; o navegador nunca a vê.
 //
 //   GET  /                → interface (web/)
-//   GET  /api/status      → { iaDisponivel, modelo }
-//   GET  /api/exemplo     → análise do urso de exemplo
-//   GET  /api/salvos      → bonecos com análise e/ou projeto salvos (seção "Resultados salvos")
+//   GET  /api/status      → provedores de IA disponíveis e o padrão
+//   POST /api/malha       → { nome, alturaTotalCm, provedor, imagens } → começa a geração pela malha 3D
+//   GET  /api/malha/<nome>           → progresso da geração
+//   GET  /api/salvos      → bonecos gerados pela malha (seção "Resultados salvos")
 //   GET  /api/salvos/<nome>          → projeto salvo (receitas, validação, prévia 3D), sem chamar a IA
-//   GET  /api/salvos/<nome>/analise  → só a análise (para ajustar e gerar de novo)
 //   DELETE /api/salvos/<nome>        → apaga tudo do boneco (fotos, leitura, malha, receita)
-//   POST /api/revisar                → revisão visual: fotos + vistas do 3D → diferenças com correções
-//   GET  /fotos/<arquivo>            → fotos de teste (só imagens da pasta fotos/)
+//   GET  /api/exemplos               → exemplos feitos à mão (exemplos/*.partes.json)
+//   GET  /api/exemplos/<nome>        → receita do exemplo, calculada na hora (só o código, sem IA)
+//   GET  /fotos/<arquivo>            → fotos dos bonecos (só imagens da pasta fotos/)
 //   GET  /malhas/<boneco>.pecas.glb  → malha 3D das fotos separada em peças (para ver ao lado da receita)
-//   POST /api/analisar    → { imagens: [{ base64, tipo }] (1 a 5), alturaTotalCm, observacao? } → resultado da visão
-//   POST /api/receita     → { analise, usarIA } → projeto completo (receitas, relatório, montagem, prévia, markdown)
 //
 // Uso: node --experimental-strip-types src/servidor.ts   (porta: PORT, padrão 3000)
 
@@ -21,15 +20,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validarAnalise } from './schema-partes.ts';
-import { MAX_FOTOS, analisarFoto } from './ia/visao.ts';
+import { MAX_FOTOS } from './ia/visao.ts';
 import { ehProvedor, modeloDoAmbiente, modelosUsados, provedorPadrao, situacaoDosProvedores } from './ia/cliente.ts';
 import type { Imagem, ModeloIA, TipoImagem } from './ia/cliente.ts';
 import { gerarProjeto } from './pipeline.ts';
 import { ehPrincipal } from './principal.ts';
-import { ajustarAsFotos, segmentacaoSalva, semelhanca } from './piloto/servico.ts';
-import { PASTA_FOTOS, fotosDoBoneco, lerAnalise, lerProjetoSalvo, listarAnalises } from './projetos.ts';
-import { VISTAS_REVISAO, revisarPrevia, type VistaRevisao } from './ia/revisao.ts';
+import { PASTA_FOTOS, fotosDoBoneco, lerAnalise, lerProjetoSalvo, listarAnalises, listarExemplos } from './projetos.ts';
 import { ErroTarefa, iniciarTarefa, tarefaDe, tarefaRodando } from './zero/tarefas.ts';
 import { arquivoMalha, bonecoDaReceita, excluirBoneco, infoMalha } from './zero/salvos.ts';
 
@@ -157,68 +153,6 @@ export function criarServidor(ia: ModeloIA | undefined) {
           iaDisponivel: provedores.some((p) => p.disponivel), modelo: ia?.nome ?? null, padrao: provedorPadrao(), provedores,
         });
       }
-      if (req.method === 'GET' && url.pathname === '/api/exemplo') {
-        return responder(res, 200, JSON.parse(await readFile(join(RAIZ, 'exemplos', 'urso.partes.json'), 'utf8')));
-      }
-      if (req.method === 'POST' && url.pathname === '/api/analisar') {
-        if (!ia) throw new ErroHTTP(503, 'A IA não está configurada no servidor: o provedor do .env (AMIGURUMI_PROVEDOR) não tem chave. Corrija e reinicie.');
-        const c = await lerJSON(req);
-        const imagens = lerImagens(c);
-        const altura = Number(c.alturaTotalCm);
-        if (!(altura > 0 && altura <= 200)) throw new ErroHTTP(400, 'Informe a altura desejada em cm (entre 1 e 200).');
-        try {
-          const r = await analisarFoto(ia, {
-            imagens, alturaTotalCm: altura,
-            ...(typeof c.observacao === 'string' && c.observacao.trim() ? { observacao: c.observacao.trim() } : {}),
-          });
-          return responder(res, 200, r);
-        } catch (e) {
-          const detalhes = (e as { errosPorTentativa?: string[][] }).errosPorTentativa?.at(-1);
-          throw new ErroHTTP(502, e instanceof Error ? e.message.split('\n')[0]! : 'A análise falhou.', detalhes);
-        }
-      }
-      if (req.method === 'POST' && url.pathname === '/api/receita') {
-        const c = await lerJSON(req);
-        const v = validarAnalise(c.analise);
-        if (!v.ok) throw new ErroHTTP(422, 'As partes têm problemas. Corrija e tente de novo.', v.erros);
-        const usarIA = c.usarIA !== false && !!ia;
-        const projeto = await gerarProjeto(v.valor, { ...(usarIA && ia ? { ia } : {}), ...(c.bruta ? { bruta: c.bruta } : {}) });
-        return responder(res, 200, { ...projeto, usouIA: usarIA });
-      }
-      if (req.method === 'POST' && url.pathname === '/api/revisar') {
-        if (!ia) throw new ErroHTTP(503, 'A revisão visual precisa da IA: o provedor do .env (AMIGURUMI_PROVEDOR) não tem chave. Corrija e reinicie.');
-        const c = await lerJSON(req);
-        const v = validarAnalise(c.analise);
-        if (!v.ok) throw new ErroHTTP(422, 'As partes têm problemas. Corrija e tente de novo.', v.erros);
-        const fotos = lerImagens({ imagens: c.fotos });
-        const brutas = Array.isArray(c.vistas) ? c.vistas : [];
-        if (brutas.length === 0 || brutas.length > VISTAS_REVISAO.length) throw new ErroHTTP(400, 'Envie de 1 a 3 vistas da prévia 3D.');
-        const vistas = brutas.map((b: unknown) => {
-          const x = b as { vista?: unknown; base64?: unknown; tipo?: unknown };
-          if (!VISTAS_REVISAO.includes(x.vista as VistaRevisao) || typeof x.base64 !== 'string' || !TIPOS_IMAGEM.includes(x.tipo as TipoImagem)) {
-            throw new ErroHTTP(400, 'Vista da prévia inválida.');
-          }
-          return { vista: x.vista as VistaRevisao, imagem: { base64: x.base64, tipo: x.tipo as TipoImagem } };
-        });
-        try {
-          return responder(res, 200, await revisarPrevia(ia, { fotos, vistas, analise: v.valor }));
-        } catch (e) {
-          throw new ErroHTTP(502, e instanceof Error ? `A revisão falhou: ${e.message.split('\n')[0]}` : 'A revisão falhou.');
-        }
-      }
-      if (req.method === 'POST' && (url.pathname === '/api/semelhanca' || url.pathname === '/api/ajustar-fotos')) {
-        // Piloto "medir a foto": compara o 3D com a segmentação salva do boneco (sem IA).
-        const c = await lerJSON(req);
-        const v = validarAnalise(c.analise);
-        if (!v.ok) throw new ErroHTTP(422, 'As partes têm problemas. Corrija e tente de novo.', v.erros);
-        const seg = typeof c.nome === 'string' ? await segmentacaoSalva(c.nome) : undefined;
-        if (!seg) throw new ErroHTTP(404, 'Este boneco não tem fotos segmentadas (rode "npm run segmentar <boneco>").');
-        try {
-          return responder(res, 200, url.pathname === '/api/semelhanca' ? semelhanca(v.valor, seg) : ajustarAsFotos(v.valor, seg));
-        } catch (e) {
-          throw new ErroHTTP(422, e instanceof Error ? e.message.split('\n')[0]! : 'Não foi possível comparar com as fotos.');
-        }
-      }
       // Alternativa "do zero": fotos novas → malha 3D → receita (roda em segundo plano; a tela acompanha).
       if (req.method === 'POST' && url.pathname === '/api/malha') {
         const c = await lerJSON(req);
@@ -251,17 +185,25 @@ export function criarServidor(ia: ModeloIA | undefined) {
         if (!apagados.length) throw new ErroHTTP(404, `Nada salvo com o nome "${boneco}".`);
         return responder(res, 200, { boneco, apagados: apagados.length });
       }
-      const salvo = req.method === 'GET' ? url.pathname.match(/^\/api\/salvos\/([a-z0-9-]+)(\/analise)?$/) : null;
+      const salvo = req.method === 'GET' ? url.pathname.match(/^\/api\/salvos\/([a-z0-9-]+)$/) : null;
       if (salvo) {
-        const [, nome, soAnalise] = salvo;
-        if (!soAnalise) {
-          const p = lerProjetoSalvo(nome!);
-          if (!p) throw new ErroHTTP(404, `O boneco "${nome}" ainda não tem receita salva. Rode "npm run projetos".`);
-          return responder(res, 200, { ...p, ...infoMalha(nome!, RAIZ) });
-        }
-        const a = listarAnalises().find((x) => x.nome === nome);
-        if (!a) throw new ErroHTTP(404, `Não há análise salva para "${nome}".`);
-        return responder(res, 200, lerAnalise(a.arquivo));
+        const p = lerProjetoSalvo(salvo[1]!);
+        if (!p) throw new ErroHTTP(404, `O boneco "${salvo[1]}" não tem receita salva.`);
+        return responder(res, 200, { ...p, ...infoMalha(salvo[1]!, RAIZ) });
+      }
+      // Exemplos feitos à mão (sem fotos): a receita é calculada na hora, só pelo código, sem IA e sem cota.
+      if (req.method === 'GET' && url.pathname === '/api/exemplos') {
+        return responder(res, 200, listarExemplos().map(({ nome, analise }) => ({
+          nome, alturaTotalCm: analise.alturaTotalCm, partes: analise.partes.length, detalhes: analise.detalhes?.length ?? 0,
+          nomesDasPartes: analise.partes.map((p) => p.nome),
+        })));
+      }
+      const exemplo = req.method === 'GET' ? url.pathname.match(/^\/api\/exemplos\/([a-z0-9-]+)$/) : null;
+      if (exemplo) {
+        const e = listarExemplos().find((x) => x.nome === exemplo[1]);
+        if (!e) throw new ErroHTTP(404, `Não há exemplo "${exemplo[1]}".`);
+        const titulo = `Exemplo: ${e.nome} (${String(e.analise.alturaTotalCm).replace('.', ',')} cm)`;
+        return responder(res, 200, { nome: e.nome, fotos: [], analise: e.analise, projeto: await gerarProjeto(e.analise, { titulo }) });
       }
       const malha = req.method === 'GET' ? url.pathname.match(/^\/malhas\/([a-z0-9-]+)\.pecas\.glb$/) : null;
       if (malha) {

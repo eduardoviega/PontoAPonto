@@ -106,7 +106,10 @@ test('pipeline com IA: partes livres pela IA, montagem revisada, uso somado', as
     return { passos: [] }; // montagem: resposta inválida → mantém o texto-base
   });
   const vistos: string[] = [];
-  const p = await gerarProjeto(urso(), { ia, aoTerminarParte: (r) => vistos.push(r.parteId) });
+  // Focinho aberto, como a IA falsa responde (no exemplo ele é fechado, para o nariz bordado aparecer no 3D).
+  const a = urso();
+  a.partes = a.partes.map((x) => (x.id === 'focinho' && x.tipo === 'livre' ? { ...x, aberto: true } : x));
+  const p = await gerarProjeto(a, { ia, aoTerminarParte: (r) => vistos.push(r.parteId) });
   assert.deepEqual(p.relatorio.filter((r) => r.tipo === 'livre').map((r) => r.origem), ['ia', 'ia']);
   assert.ok(p.relatorio.every((r) => r.erros.length === 0));
   assert.equal(p.uso.chamadas, 3);

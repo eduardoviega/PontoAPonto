@@ -6,7 +6,6 @@ import { perfilDaReceita, montarPrevia } from '../src/previa.ts';
 import { validarReceita } from '../src/validador.ts';
 import { validarAnalise } from '../src/schema-partes.ts';
 import { converterRespostaVisao } from '../src/ia/visao.ts';
-import { converterRevisao } from '../src/ia/revisao.ts';
 import { gerarProjeto } from '../src/pipeline.ts';
 import type { AnalisePartes, Parte, PartePrimitiva } from '../src/tipos.ts';
 
@@ -88,19 +87,6 @@ test('visão: perfil em mm vira cm; "achatada" rasa vira aplique aberto', () => 
   assert.equal(barriga.achatada, undefined);
   assert.equal(barriga.aberto, true);
   assert.deepEqual(a.partes[2]!.dimensoesCm, { diametro: 1.2 }, 'perfil fora da forma perfil é ignorado');
-});
-
-test('revisão: forma "perfil" com a silhueta passa junta; sozinha seria recusada', () => {
-  const a: AnalisePartes = JSON.parse(readFileSync('exemplos/urso.partes.json', 'utf8'));
-  const c = (campo: string, texto = '', numero = 0) => ({ campo, texto, numero });
-  const r = converterRevisao({
-    diferencas: [{ alvo: 'corpo', problema: 'o corpo é uma pera', correcoes: [c('forma', 'perfil'), c('perfilMm', '40; 60; 64; 50; 0'), c('alturaMm', '', 70)] }],
-    outras: [],
-  }, a);
-  const corr = r.diferencas[0]!.correcoes.map((x) => [x.caminho, x.valor]);
-  assert.deepEqual(corr, [['forma', 'perfil'], ['dimensoesCm.perfil', [4, 6, 6.4, 5, 0]], ['dimensoesCm.altura', 7]]);
-  const so = converterRevisao({ diferencas: [{ alvo: 'corpo', problema: 'x', correcoes: [c('forma', 'perfil')] }], outras: [] }, a);
-  assert.equal(so.diferencas[0]!.correcoes.length, 0);
 });
 
 test('diagnóstico: peça pequena que erra menos que a resolução do fio é "limite da tensão" (info)', async () => {

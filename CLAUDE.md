@@ -20,8 +20,11 @@ A forma vem de uma malha 3D gerada das fotos e as carreiras são medidas sobre e
 6. **Montagem (IA)** reescreve as instruções sem mudar números (`src/montagem.ts`).
 7. **Conferência receita × malha** (`malha/conferir.py`): % dos pontos da prévia a < 0,5 cm da malha.
 Ponta a ponta: `npm run boneco <nome>` (`src/zero/completo.ts`) ou o botão "Gerar pela malha 3D" na interface.
-A abordagem "só prompt" entra apenas como comparação na apresentação. O fluxo antigo (Junção B: IA dá as medidas,
-tela de ajuste, partes livres escritas pela IA) continua no código e nos testes, mas saiu da interface.
+A abordagem "só prompt" entra apenas como comparação na apresentação. Do fluxo antigo (Junção B: IA dá as medidas,
+tela de ajuste, partes livres escritas pela IA) ficaram o gerador, o validador, a montagem e as partes livres, que a
+malha ainda usa; as rotas, a revisão visual, o ajuste às fotos, o comparativo e a CLI foram removidos em 13/12/2026.
+Exemplos feitos à mão (`exemplos/urso`, `exemplos/coelho`, com olhos e bordados) aparecem na interface, calculados
+na hora sem IA (`GET /api/exemplos`).
 
 ## Decisões técnicas
 - TypeScript em tudo, Node ≥ 22.6 rodando `.ts` direto (`--experimental-strip-types`). Só sintaxe apagável
@@ -146,5 +149,4 @@ npm run boneco <nome> [--altura 15] [--ia gemini|local] [--refazer] [--sem-ia]
 npm run malha <bonecos>       # malha, peças, carreiras, receita e conferência (leitura já feita)
 npm run testar-ia             # confere chave e modelo
 bash scripts/instalar-local.sh  # .venv-3d, Hunyuan3D-2 e pesos (fora do git)
-npm run comparativo           # só prompt × fluxo (feito para o fluxo antigo)
 ```
