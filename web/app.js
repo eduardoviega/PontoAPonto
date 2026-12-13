@@ -290,12 +290,14 @@ function direcaoDaPeca(id) {
 $('btn-pdf').addEventListener('click', () => {
   const p = estado.projeto;
   if (!p || !cena3d?.centro) return;
-  // A janela abre já no clique (senão o navegador bloqueia) e recebe a página pronta.
-  const janela = window.open('', '_blank');
-  if (!janela) {
-    alert('O navegador bloqueou a janela do PDF. Permita pop-ups para este endereço e tente de novo.');
-    return;
-  }
+  // A página de impressão vai num quadro invisível dentro desta página: nenhuma aba nova fica aberta depois.
+  document.getElementById('quadro-pdf')?.remove();
+  const quadro = document.createElement('iframe');
+  quadro.id = 'quadro-pdf';
+  quadro.setAttribute('aria-hidden', 'true');
+  quadro.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(quadro);
+  const janela = quadro.contentWindow;
   const { camera, controles } = cena3d;
   const pos = camera.position.clone(), alvo = controles.target.clone();
   const vistas = [['Frente', [0, 0.15, 1]], ['Lado', [1, 0.15, 0]], ['Costas', [0, 0.15, -1]], ['Cima', [0, 1, 0.01]]]
@@ -337,7 +339,7 @@ $('btn-pdf').addEventListener('click', () => {
   .grade img { width: 100%; aspect-ratio: 1; object-fit: cover; border: 1px solid #ddd; border-radius: 4px; }
   .grade.vistas img { object-fit: contain; }
   figcaption { text-align: center; font-size: 8.5pt; color: #666; }
-  .capa { page-break-after: always; }
+  .capa { margin-bottom: 4mm; }
   h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; }
   .receita ul.carreiras { list-style: none; padding-left: 0; font-family: "IBM Plex Mono", Consolas, monospace; font-size: 9pt; }
   .receita ul.carreiras li { display: grid; grid-template-columns: 22mm 1fr auto; gap: 3mm; border-bottom: 1px dotted #ddd; padding: 1px 0; }
@@ -361,13 +363,23 @@ $('btn-pdf').addEventListener('click', () => {
 </section>
 <article class="receita">${receita.innerHTML}</article>
 <footer>Gerado pelo Ponto a Ponto: a IA interpreta a foto, o código confere cada carreira.</footer>
-<script>
-  // Espera as imagens carregarem e abre a janela de impressão ("Salvar como PDF").
-  Promise.all([...document.images].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })))
-    .then(() => setTimeout(() => print(), 200));
-<\/script>
 </body></html>`);
   janela.document.close();
+  // Espera as imagens e abre a impressão ("Salvar como PDF"). O nome do arquivo sai do título: o da página
+  // também muda durante a impressão, porque alguns navegadores usam o título da página e não o do quadro.
+  const tituloPagina = document.title;
+  Promise.all([...janela.document.images].map((i) => (i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; }))))
+    .then(() => new Promise((r) => setTimeout(r, 200)))
+    .then(() => {
+      document.title = `${titulo} · receita de amigurumi`;
+      janela.focus();
+      janela.print();
+    })
+    .finally(() => {
+      document.title = tituloPagina;
+      // print() espera o diálogo fechar; o quadro sai logo depois.
+      setTimeout(() => quadro.remove(), 1000);
+    });
 });
 
 /** Markdown mínimo (o que a receita usa): títulos, listas, citações, negrito e itálico. */
