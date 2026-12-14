@@ -8,6 +8,7 @@ import sharp from 'sharp';
 import type { Imagem, Provedor } from '../ia/cliente.ts';
 import { PASTA_FOTOS, RAIZ } from '../projetos.ts';
 import { nomeValido } from './completo.ts';
+import { excluirBoneco } from './salvos.ts';
 
 export type EstadoTarefa = 'rodando' | 'pronto' | 'erro';
 
@@ -45,6 +46,11 @@ export async function salvarFotos(nome: string, imagens: readonly Imagem[], past
   return saida;
 }
 
+/** O boneco já tem receita gerada pela malha (aparece em "Resultados salvos")? */
+export function receitaSalva(nome: string, raiz = RAIZ): boolean {
+  return existsSync(join(raiz, 'resultados', 'projetos', `${nome}-malha.json`));
+}
+
 export function fotosExistem(nome: string, pasta = PASTA_FOTOS): boolean {
   return existsSync(pasta) && readdirSync(pasta).some((f) => f.startsWith(`${nome}-`) && /^\d+\.\w+$/.test(f.slice(nome.length + 1)));
 }
@@ -58,7 +64,12 @@ export async function iniciarTarefa(nome: string, alturaCm: number, imagens: rea
   if (!(alturaCm > 0 && alturaCm <= 200)) throw new ErroTarefa(400, 'Informe a altura desejada em cm (entre 1 e 200).');
   const outra = tarefaRodando();
   if (outra) throw new ErroTarefa(409, `Já há uma malha sendo gerada ("${outra.nome}"). Espere terminar.`);
-  if (fotosExistem(nome)) throw new ErroTarefa(409, `Já existem fotos com o nome "${nome}". Escolha outro nome.`);
+  if (receitaSalva(nome)) {
+    throw new ErroTarefa(409, `Já existe um boneco salvo com o nome "${nome}". Escolha outro nome ou exclua o salvo em "Resultados salvos".`);
+  }
+  // Sem receita salva, o que houver com esse nome (fotos antigas, etapas de uma geração que não terminou) é trocado
+  // pelas fotos novas: sobras de outras fotos seriam puladas como "etapas prontas" e misturariam os dois bonecos.
+  if (fotosExistem(nome)) excluirBoneco(nome, RAIZ);
   await salvarFotos(nome, imagens);
 
   const t: Tarefa = { nome, estado: 'rodando', linhas: [], inicio: Date.now() };

@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import sharp from 'sharp';
 import { nomeValido } from '../src/zero/completo.ts';
-import { PASTA_FOTOS } from '../src/projetos.ts';
-import { ErroTarefa, fotosExistem, iniciarTarefa, salvarFotos } from '../src/zero/tarefas.ts';
+import { RAIZ } from '../src/projetos.ts';
+import { ErroTarefa, fotosExistem, iniciarTarefa, receitaSalva, salvarFotos } from '../src/zero/tarefas.ts';
 
 test('nomeValido: minúsculas, números e hífens', () => {
   assert.equal(nomeValido('gato-12cm'), true);
@@ -35,14 +35,18 @@ test('iniciarTarefa recusa nome inválido, altura fora do intervalo e nome já u
   const img = { base64: 'AA==', tipo: 'image/jpeg' as const };
   await assert.rejects(iniciarTarefa('Nome Ruim', 10, [img]), (e: unknown) => e instanceof ErroTarefa && e.status === 400);
   await assert.rejects(iniciarTarefa('gato-12cm', 0, [img]), (e: unknown) => e instanceof ErroTarefa && e.status === 400);
-  // Nome já usado: uma foto própria do teste em fotos/ (não depende das fotos de quem usa o sistema).
+  // Nome já usado = já tem receita salva: uma receita própria do teste (não depende dos bonecos de quem usa o sistema).
+  // Só fotos com o nome (sem receita) não bloqueiam: são trocadas pelas novas.
   const nome = `teste-nome-usado-${process.pid}`;
-  const foto = join(PASTA_FOTOS, `${nome}-1.jpg`);
-  mkdirSync(PASTA_FOTOS, { recursive: true });
-  writeFileSync(foto, '');
+  const pastaProjetos = join(RAIZ, 'resultados', 'projetos');
+  const receita = join(pastaProjetos, `${nome}-malha.json`);
+  mkdirSync(pastaProjetos, { recursive: true });
+  writeFileSync(receita, '{}');
   try {
-    await assert.rejects(iniciarTarefa(nome, 8, [img]), (e: unknown) => e instanceof ErroTarefa && e.status === 409);
+    assert.equal(receitaSalva(nome), true);
+    assert.equal(receitaSalva(`${nome}-outro`), false);
+    await assert.rejects(iniciarTarefa(nome, 8, [img]), (e: unknown) => e instanceof ErroTarefa && e.status === 409 && /exclua/.test(e.message));
   } finally {
-    rmSync(foto, { force: true });
+    rmSync(receita, { force: true });
   }
 });
