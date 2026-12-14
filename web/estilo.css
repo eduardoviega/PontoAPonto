@@ -81,7 +81,7 @@ select option:disabled { color: var(--faint); }
 .bloco-malha { display: grid; gap: 8px; margin-top: 6px; }
 .bloco-malha > .dica:first-child { font-size: .88rem; }
 #dica-ia { font-size: .82rem; }
-.progresso-malha { font: .8rem/1.5 var(--mono); color: var(--muted); max-height: 14rem; overflow: auto; margin: 6px 0 0; padding-left: 1.6rem; }
+.progresso-malha { font: .8rem/1.5 var(--mono); color: var(--muted); max-height: 14rem; overflow: auto; margin: 6px 0 0; padding-left: 2.6rem; } /* cabe "100." */
 .progresso-malha:empty { display: none; }
 .progresso-malha li { margin: .1rem 0; }
 .progresso-malha li::marker { color: var(--faint); }

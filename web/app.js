@@ -121,8 +121,12 @@ function mostrarProgressoMalha(t) {
   const agora = Date.now();
   const tempo = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`; };
   if (!estado.etapaMalha || estado.etapaMalha.n !== t.linhas.length) estado.etapaMalha = { n: t.linhas.length, desde: agora };
-  $('progresso-malha').innerHTML = t.linhas.map((l, i) =>
+  const lista = $('progresso-malha');
+  // Acompanha a última etapa, a não ser que a pessoa tenha rolado para cima para ler uma anterior.
+  const noFim = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 40;
+  lista.innerHTML = t.linhas.map((l, i) =>
     `<li${i === t.linhas.length - 1 && t.estado === 'rodando' ? ' class="atual"' : ''}>${esc(l)}${i === t.linhas.length - 1 && t.estado === 'rodando' ? ` <span class="tempo">· ${tempo(agora - estado.etapaMalha.desde)}</span>` : ''}</li>`).join('');
+  if (noFim) lista.scrollTop = lista.scrollHeight;
   $('tempo-malha').textContent = t.estado === 'rodando' ? `Tempo total: ${tempo(agora - t.inicio)}` : '';
 }
 
