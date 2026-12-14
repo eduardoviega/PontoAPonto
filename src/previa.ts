@@ -131,7 +131,8 @@ export function perfilDaReceita(r: Receita): [number, number][] {
   // corrente fica no centro (mesma quantidade de pontos no perfil: a espinha medida casa carreira a carreira).
   const pts: [number, number][] = [[0, 0]];
   let y = 0;
-  let rAnterior = comecaComCorrentes ? raio(carreiras[0]?.total ?? 0) : 0;
+  // A 1ª carreira em volta da corrente sai do centro, como um disco (base plana, sem ponta).
+  let rAnterior = 0;
   const lista = carreiras.slice(comecaComCorrentes ? 1 : 0);
   lista.forEach((c, i) => {
     const rc = raio(c.total);
@@ -147,7 +148,7 @@ export function perfilDaReceita(r: Receita): [number, number][] {
   });
   if (!r.aberto) pts.push([0, y + 0.05]); // fio puxado fecha a peça
   // A peça de perfil já sai com a silhueta suave da foto: o enchimento só arredonda as quinas (1 passada).
-  const final = r.aberto ? pts : encher(pts, r.forma === 'perfil' ? 1 : undefined);
+  const final = r.aberto ? pts : encher(pts, r.forma === 'perfil' ? 1 : undefined, comecaComCorrentes ? 2 : 1);
   return final.map(([a, b]) => [Number(a.toFixed(3)), Number(b.toFixed(3))]);
 }
 
@@ -156,13 +157,15 @@ export function perfilDaReceita(r: Receita): [number, number][] {
  * e as carreiras retas fazem um tubo; a fibra arredonda as quinas. Suaviza os raios
  * (mantendo as pontas) e recalcula a altura com o mesmo comprimento de carreira.
  */
-function encher(pts: [number, number][], passadasFixas?: number): [number, number][] {
+function encher(pts: [number, number][], passadasFixas?: number, baseFixa = 1): [number, number][] {
   let r = pts.map(([x]) => x);
   // Peças grandes têm muitas carreiras retas (a esfera de 12 cm vira um "barril" sem enchimento):
   // o número de passadas cresce com o número de carreiras.
   const passadas = passadasFixas ?? Math.max(4, Math.round(pts.length / 2.5));
   for (let passada = 0; passada < passadas; passada++) {
-    r = r.map((x, i) => (i === 0 || i === r.length - 1 ? x : (r[i - 1]! + 2 * x + r[i + 1]!) / 4));
+    // A base fica como está: no oval, a 1ª carreira em volta da corrente é um disco plano (suavizada, ela subia e a
+    // base virava uma ponta).
+    r = r.map((x, i) => (i < baseFixa || i === r.length - 1 ? x : (r[i - 1]! + 2 * x + r[i + 1]!) / 4));
   }
   const saida: [number, number][] = [[r[0]!, 0]];
   for (let i = 1; i < pts.length; i++) {
@@ -540,13 +543,16 @@ export function montarPrevia(partes: readonly Parte[], receitas: readonly Receit
 function posicionar(p: Parte, destino?: PecaPrevia, mDestino?: Medida, peca?: PecaPrevia, m?: Medida): void {
   if (!destino || !mDestino || !peca || !m || destino.instancias.length === 0) return;
   const umPorDestino = destino.instancias.length > 1 && destino.instancias.length === p.quantidade;
+  // Decidido uma vez, antes da tampa da peça aberta mudar o perfil (senão a 2ª cópia parecia fechada).
+  const fechada = (peca.perfil.at(-1)?.[0] ?? 0) === 0;
+  const [rBorda, yBorda] = peca.perfil.at(-1) ?? [m.raio, m.altura];
+  let tampar = false;
 
   for (let k = 0; k < p.quantidade; k++) {
     const base = destino.instancias[umPorDestino ? k : 0]!;
     const enc = encaixe(p.posicao, k, p.quantidade, destino, mDestino, base, umPorDestino, m.raio);
     const superficie = enc.superficie;
     const d = direcaoDaPonta(p.posicao.direcao, enc.d, p.posicao.elevacaoGraus);
-    const fechada = (peca.perfil.at(-1)?.[0] ?? 0) === 0;
     if (fechada && p.posicao.direcao && p.posicao.direcao !== 'superficie') {
       // Peça fechada com direção dada (rabo cheio caído, chifre): cresce da superfície para a direção pedida.
       peca.instancias.push({ origem: arred(somar(superficie, escalar(d, -m.altura * 0.12))), eixo: arred(d) });
@@ -572,16 +578,16 @@ function posicionar(p: Parte, destino?: PecaPrevia, mDestino?: Medida, peca?: Pe
       // Peça aberta (braço, bico, orelha): cresce de fora para dentro, com a abertura enfiada no destino. Inclinada
       // (braço caído) ou presa onde o destino faz curva, a borda da abertura sairia da superfície e mostraria o oco:
       // afunda 70% do raio dela e a abertura ganha uma tampa plana (no boneco, é a costura no destino).
-      const [rBorda, yBorda] = peca.perfil.at(-1) ?? [m.raio, m.altura];
-      if (k === 0 && rBorda > 0 && !peca.recorte) {
-        peca.perfil = [...peca.perfil, [0, yBorda]];
-        const ultimo = peca.segmentos.at(-1);
-        if (ultimo) ultimo.ate = peca.perfil.length - 1;
-      }
+      tampar = rBorda > 0 && !peca.recorte;
       const afundar = Math.min(Math.max(m.altura * 0.1, rBorda * 0.7), m.altura * 0.45);
       const origem = somar(superficie, escalar(d, m.altura - afundar));
       peca.instancias.push({ origem: arred(origem), eixo: arred(escalar(d, -1)) });
     }
+  }
+  if (tampar) {
+    peca.perfil = [...peca.perfil, [0, yBorda]];
+    const ultimo = peca.segmentos.at(-1);
+    if (ultimo) ultimo.ate = peca.perfil.length - 1;
   }
 }
 
