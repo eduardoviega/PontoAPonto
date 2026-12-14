@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import sharp from 'sharp';
 import { nomeValido } from '../src/zero/completo.ts';
 import { RAIZ } from '../src/projetos.ts';
-import { ErroTarefa, fotosExistem, iniciarTarefa, receitaSalva, salvarFotos } from '../src/zero/tarefas.ts';
+import { ErroTarefa, fotosExistem, iniciarTarefa, receitaSalva, retomarTarefa, salvarFotos } from '../src/zero/tarefas.ts';
 
 test('nomeValido: minúsculas, números e hífens', () => {
   assert.equal(nomeValido('gato-12cm'), true);
@@ -49,4 +49,8 @@ test('iniciarTarefa recusa nome inválido, altura fora do intervalo e nome já u
   } finally {
     rmSync(receita, { force: true });
   }
+});
+
+test('retomarTarefa: sem geração anterior com erro não há o que tentar de novo', () => {
+  assert.throws(() => retomarTarefa('nunca-gerado-123'), (e: unknown) => e instanceof ErroTarefa && e.status === 404 && /Envie as fotos de novo/.test(e.message));
 });

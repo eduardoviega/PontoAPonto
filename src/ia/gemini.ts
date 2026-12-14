@@ -77,7 +77,7 @@ export function criarModeloGemini(opcoes: OpcoesGemini = {}): ModeloIA {
               ...temperaturaDe(p),
               // Uma análise ou receita usa poucos milhares de tokens (com o raciocínio). Um limite menor faz um
               // eventual loop do modelo falhar em segundos, e não em minutos, e a nova tentativa vem logo.
-              maxOutputTokens: 16000,
+              maxOutputTokens: p.maxTokens ?? 16000,
               httpOptions: { timeout: limiteMs },
             },
           });

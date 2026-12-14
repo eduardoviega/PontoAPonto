@@ -5,7 +5,7 @@
 
 import type { AnalisePartes } from '../tipos.ts';
 import type { Imagem, ModeloIA, Uso } from '../ia/cliente.ts';
-import { TEMPERATURA } from '../ia/cliente.ts';
+import { ErroIA, TEMPERATURA, somarUso, usoZero } from '../ia/cliente.ts';
 import type { Mascara, Ponto } from './mascara.ts';
 
 export const VISTAS_FOTO = ['frente', 'lado-direito', 'lado-esquerdo', 'costas', 'cima', 'outra'] as const;
@@ -179,16 +179,38 @@ export function converterSegmentacao(valor: unknown): Segmentacao {
   return { fotos, partes };
 }
 
+/** Tentativas da segmentação quando a resposta vem cortada, recusada ou com JSON inválido. */
+export const MAX_TENTATIVAS_SEGMENTACAO = 3;
+/**
+ * A resposta da segmentação é a maior do fluxo (contornos de cada peça e detalhe em até 5 fotos, mais o raciocínio):
+ * com o limite padrão de 16 mil tokens ela às vezes vinha cortada.
+ */
+export const LIMITE_TOKENS_SEGMENTACAO = 32000;
+
 export async function segmentarFotos(ia: ModeloIA, imagens: Imagem[], analise: AnalisePartes): Promise<{ segmentacao: Segmentacao; bruta: unknown; uso: Uso }> {
   const lista = analise.partes.map((p) => `- ${p.id}: ${p.nome}, quantidade ${p.quantidade}${p.posicao.presaEm ? `, presa em ${p.posicao.presaEm}` : ' (peça principal)'}`);
-  const r = await ia.gerarJSON({
-    etapa: 'segmentação',
-    sistema: SISTEMA_SEGMENTACAO,
-    texto: [`São ${imagens.length} fotos do mesmo boneco, na ordem.`, 'Leitura atual das peças:', ...lista,
-      'Detalhes (contorne em "detalhes"):', ...(analise.detalhes ?? []).map((d) => `- ${d.id}: ${d.nome}, quantidade ${d.quantidade}`)].join('\n'),
-    imagens,
-    schema: SCHEMA_SEGMENTACAO as unknown as Record<string, unknown>,
-    temperatura: TEMPERATURA.visao,
-  });
-  return { segmentacao: converterSegmentacao(r.valor), bruta: r.valor, uso: r.uso };
+  let uso = usoZero();
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      const r = await ia.gerarJSON({
+        etapa: 'segmentação',
+        sistema: SISTEMA_SEGMENTACAO,
+        texto: [`São ${imagens.length} fotos do mesmo boneco, na ordem.`, 'Leitura atual das peças:', ...lista,
+          'Detalhes (contorne em "detalhes"):', ...(analise.detalhes ?? []).map((d) => `- ${d.id}: ${d.nome}, quantidade ${d.quantidade}`),
+          // Na nova tentativa, pede contornos mais curtos (a anterior não coube no limite).
+          ...(tentativa > 1 ? ['Seja breve: contornos com poucos pontos (6 a 10) bastam.'] : [])].join('\n'),
+        imagens,
+        schema: SCHEMA_SEGMENTACAO as unknown as Record<string, unknown>,
+        temperatura: TEMPERATURA.visao,
+        maxTokens: LIMITE_TOKENS_SEGMENTACAO,
+      });
+      uso = somarUso(uso, r.uso);
+      return { segmentacao: converterSegmentacao(r.valor), bruta: r.valor, uso };
+    } catch (e) {
+      // Resposta cortada, recusa ou JSON inválido costumam ser esporádicos: pede de novo (como na visão).
+      // Erro de rede, cota ou chave não melhora repetindo: sobe na hora.
+      if (!(e instanceof ErroIA) || tentativa >= MAX_TENTATIVAS_SEGMENTACAO) throw e;
+      console.log(`IA (segmentação): ${e.message.replace(/^.*?: /, '')} Tentando de novo (${tentativa + 1}/${MAX_TENTATIVAS_SEGMENTACAO})…`);
+    }
+  }
 }

@@ -5,6 +5,7 @@
 //   GET  /api/status      → provedores de IA disponíveis e o padrão
 //   POST /api/malha       → { nome, alturaTotalCm, provedor, imagens } → começa a geração pela malha 3D
 //   GET  /api/malha/<nome>           → progresso da geração
+//   POST /api/malha/<nome>/retomar   → tenta de novo uma geração que deu erro (pula as etapas prontas)
 //   GET  /api/salvos      → bonecos gerados pela malha (seção "Resultados salvos")
 //   GET  /api/salvos/<nome>          → projeto salvo (receitas, validação, prévia 3D), sem chamar a IA
 //   DELETE /api/salvos/<nome>        → apaga tudo do boneco (fotos, leitura, malha, receita)
@@ -26,7 +27,7 @@ import type { Imagem, ModeloIA, TipoImagem } from './ia/cliente.ts';
 import { gerarProjeto } from './pipeline.ts';
 import { ehPrincipal } from './principal.ts';
 import { PASTA_FOTOS, fotosDoBoneco, lerAnalise, lerProjetoSalvo, listarAnalises, listarExemplos } from './projetos.ts';
-import { ErroTarefa, iniciarTarefa, tarefaDe, tarefaRodando } from './zero/tarefas.ts';
+import { ErroTarefa, iniciarTarefa, retomarTarefa, tarefaDe, tarefaRodando } from './zero/tarefas.ts';
 import { arquivoMalha, bonecoDaReceita, excluirBoneco, infoMalha } from './zero/salvos.ts';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -165,6 +166,15 @@ export function criarServidor(ia: ModeloIA | undefined) {
         try {
           const t = await iniciarTarefa(String(c.nome ?? '').trim().toLowerCase(), Number(c.alturaTotalCm), imagens, provedor);
           return responder(res, 202, t);
+        } catch (e) {
+          if (e instanceof ErroTarefa) throw new ErroHTTP(e.status, e.message);
+          throw e;
+        }
+      }
+      const retomar = req.method === 'POST' ? url.pathname.match(/^\/api\/malha\/([a-z0-9-]+)\/retomar$/) : null;
+      if (retomar) {
+        try {
+          return responder(res, 202, retomarTarefa(retomar[1]!));
         } catch (e) {
           if (e instanceof ErroTarefa) throw new ErroHTTP(e.status, e.message);
           throw e;

@@ -28,6 +28,8 @@ export interface PedidoJSON {
    * Só o Gemini usa; o Claude segue o padrão do modelo.
    */
   temperatura?: number;
+  /** Limite de tokens da resposta (com o raciocínio), quando a etapa precisa de mais que o padrão do provedor. */
+  maxTokens?: number;
 }
 
 /** Temperatura de cada etapa. GEMINI_TEMPERATURA=padrao no .env desliga (usa o padrão do modelo). */

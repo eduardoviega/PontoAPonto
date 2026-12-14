@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { contar, eixoPrincipal, fatiar, iou, mascaraVazia, normalizar, pontosDa, preencherPoligono, type Ponto } from '../src/piloto/mascara.ts';
 import { notaSilhueta, silhuetaDaPrevia } from '../src/piloto/silhueta.ts';
@@ -85,4 +86,28 @@ test('peça principal esquecida pela IA vira a foto inteira, não o contorno do 
   const corpo = seg.fotos[0]!.partes.find((p) => p.id === 'corpo')!;
   assert.equal(corpo.aproximado, true);
   assert.deepEqual(corpo.pontos, [[0, 0], [1000, 0], [1000, 1000], [0, 1000]]);
+});
+
+test('segmentação: resposta cortada é pedida de novo (mais curta); erro que não é da resposta sobe na hora', async () => {
+  const { segmentarFotos, MAX_TENTATIVAS_SEGMENTACAO, LIMITE_TOKENS_SEGMENTACAO } = await import('../src/piloto/segmentacao.ts');
+  const { IAFalsa } = await import('./ia-falsa.ts');
+  const { ErroIA } = await import('../src/ia/cliente.ts');
+  const analise: AnalisePartes = JSON.parse(readFileSync('test/dados/urso.partes.json', 'utf8'));
+  const img = { base64: 'AA==', tipo: 'image/jpeg' as const };
+  const resposta = { partes: [{ id: 'corpo', nome: 'corpo', quantidade: 1, construcao: 'volta', presaEm: '' }], fotos: [] };
+  const ia = new IAFalsa([new ErroIA('segmentação', 'a resposta foi cortada (limite de tokens).'), resposta]);
+  const r = await segmentarFotos(ia, [img], analise);
+  assert.equal(ia.pedidos.length, 2);
+  assert.equal(ia.pedidos[0]!.maxTokens, LIMITE_TOKENS_SEGMENTACAO);
+  assert.doesNotMatch(ia.pedidos[0]!.texto, /Seja breve/);
+  assert.match(ia.pedidos[1]!.texto, /Seja breve/);
+  assert.equal(r.segmentacao.partes[0]!.id, 'corpo');
+  // Cortada em todas: desiste depois do limite de tentativas.
+  const sempre = new IAFalsa(() => new ErroIA('segmentação', 'a resposta foi cortada (limite de tokens).'));
+  await assert.rejects(segmentarFotos(sempre, [img], analise), /cortada/);
+  assert.equal(sempre.pedidos.length, MAX_TENTATIVAS_SEGMENTACAO);
+  // Falha de rede não é repetida aqui.
+  const rede = new IAFalsa(() => new Error('ECONNRESET'));
+  await assert.rejects(segmentarFotos(rede, [img], analise), /ECONNRESET/);
+  assert.equal(rede.pedidos.length, 1);
 });

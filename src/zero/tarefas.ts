@@ -19,6 +19,9 @@ export interface Tarefa {
   inicio: number;
   fim?: number;
   erro?: string;
+  /** Para retomar depois de um erro com as mesmas escolhas. */
+  alturaCm: number;
+  provedor?: Provedor;
 }
 
 const tarefas = new Map<string, Tarefa>();
@@ -71,8 +74,25 @@ export async function iniciarTarefa(nome: string, alturaCm: number, imagens: rea
   // pelas fotos novas: sobras de outras fotos seriam puladas como "etapas prontas" e misturariam os dois bonecos.
   if (fotosExistem(nome)) excluirBoneco(nome, RAIZ);
   await salvarFotos(nome, imagens);
+  return rodar(nome, alturaCm, provedor);
+}
 
-  const t: Tarefa = { nome, estado: 'rodando', linhas: [], inicio: Date.now() };
+/**
+ * Tenta de novo uma geração que deu erro (resposta da IA cortada, modelo sobrecarregado), com as fotos já salvas e as
+ * mesmas escolhas. As etapas que já terminaram ficam salvas e são puladas: só a que falhou (e as seguintes) rodam.
+ */
+export function retomarTarefa(nome: string): Tarefa {
+  const anterior = tarefas.get(nome);
+  if (!anterior) throw new ErroTarefa(404, `Nenhuma geração de "${nome}" para tentar de novo. Envie as fotos de novo.`);
+  if (anterior.estado !== 'erro') throw new ErroTarefa(409, `A geração de "${nome}" não terminou com erro.`);
+  const outra = tarefaRodando();
+  if (outra) throw new ErroTarefa(409, `Já há uma malha sendo gerada ("${outra.nome}"). Espere terminar.`);
+  if (!fotosExistem(nome)) throw new ErroTarefa(404, `As fotos de "${nome}" não estão mais salvas. Envie de novo.`);
+  return rodar(nome, anterior.alturaCm, anterior.provedor);
+}
+
+function rodar(nome: string, alturaCm: number, provedor?: Provedor): Tarefa {
+  const t: Tarefa = { nome, estado: 'rodando', linhas: [], inicio: Date.now(), alturaCm, ...(provedor ? { provedor } : {}) };
   tarefas.set(nome, t);
   const filho = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', 'src/zero/completo.ts', nome, '--altura', String(alturaCm)], {
     cwd: RAIZ,

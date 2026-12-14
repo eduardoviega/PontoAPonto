@@ -126,27 +126,39 @@ function mostrarProgressoMalha(t) {
   $('tempo-malha').textContent = t.estado === 'rodando' ? `Tempo total: ${tempo(agora - t.inicio)}` : '';
 }
 
-$('btn-malha').addEventListener('click', async () => {
+/**
+ * Gera (ou, com retomar, tenta de novo depois de um erro: as fotos já estão no servidor e as etapas prontas são
+ * puladas) e acompanha até o fim.
+ */
+async function gerarPelaMalha(nome, retomar) {
   const b = $('btn-malha');
-  const nome = $('nome-malha').value.trim();
   estado.malhaRodando = true;
   ocupado(b, true);
+  $('btn-retomar').hidden = true;
   $('msg-foto').className = 'msg';
-  $('msg-foto').textContent = `Gerando "${nome}" pela malha 3D… acompanhe as etapas abaixo.`;
+  $('msg-foto').textContent = `${retomar ? 'Tentando de novo' : 'Gerando'} "${nome}" pela malha 3D… acompanhe as etapas abaixo.`;
   estado.etapaMalha = null;
-  mostrarProgressoMalha({ linhas: ['Enviando as fotos…'], estado: 'rodando', inicio: Date.now() });
+  mostrarProgressoMalha({ linhas: [retomar ? 'Retomando da etapa que falhou…' : 'Enviando as fotos…'], estado: 'rodando', inicio: Date.now() });
   try {
-    await api('/api/malha', {
-      nome, alturaTotalCm: Number($('altura').value), provedor: $('provedor-ia').value,
-      imagens: estado.fotos.map(({ base64, tipo }) => ({ base64, tipo })),
-    });
+    if (retomar) await api(`/api/malha/${encodeURIComponent(nome)}/retomar`, {});
+    else {
+      await api('/api/malha', {
+        nome, alturaTotalCm: Number($('altura').value), provedor: $('provedor-ia').value,
+        imagens: estado.fotos.map(({ base64, tipo }) => ({ base64, tipo })),
+      });
+    }
     let t;
     do {
       await new Promise((r) => setTimeout(r, 1000));
       t = await api(`/api/malha/${encodeURIComponent(nome)}`);
       mostrarProgressoMalha(t);
     } while (t.estado === 'rodando');
-    if (t.estado === 'erro') throw new Error(t.erro || 'A geração pela malha falhou.');
+    if (t.estado === 'erro') {
+      // Com as fotos já salvas, dá para tentar de novo só a partir da etapa que falhou.
+      estado.nomeRetomar = nome;
+      $('btn-retomar').hidden = false;
+      throw new Error(`${t.erro || 'A geração pela malha falhou.'} As etapas prontas ficam salvas: "Tentar novamente" recomeça na que falhou.`);
+    }
     const minutos = ((t.fim - t.inicio) / 60000).toFixed(1).replace('.', ',');
     $('msg-foto').textContent = `Pronto em ${minutos} min. Abrindo a receita…`;
     await carregarSalvos();
@@ -159,7 +171,10 @@ $('btn-malha').addEventListener('click', async () => {
     ocupado(b, false);
     atualizarBotaoMalha();
   }
-});
+}
+
+$('btn-malha').addEventListener('click', () => gerarPelaMalha($('nome-malha').value.trim(), false));
+$('btn-retomar').addEventListener('click', () => { if (estado.nomeRetomar) gerarPelaMalha(estado.nomeRetomar, true); });
 
 // ---------------------------------------------------------------------------
 // 3. Resultado
