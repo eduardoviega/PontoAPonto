@@ -163,9 +163,9 @@ function encher(pts: [number, number][], passadasFixas?: number, baseFixa = 1): 
   // o número de passadas cresce com o número de carreiras.
   const passadas = passadasFixas ?? Math.max(4, Math.round(pts.length / 2.5));
   for (let passada = 0; passada < passadas; passada++) {
-    // A base fica como está: no oval, a 1ª carreira em volta da corrente é um disco plano (suavizada, ela subia e a
-    // base virava uma ponta).
-    r = r.map((x, i) => (i < baseFixa || i === r.length - 1 ? x : (r[i - 1]! + 2 * x + r[i + 1]!) / 4));
+    // A base e o fechamento ficam como estão: no oval, a 1ª carreira em volta da corrente é um disco plano; no topo,
+    // a última carreira é puxada pelo fio e fecha plana. Suavizadas, elas subiam e viravam uma ponta.
+    r = r.map((x, i) => (i < baseFixa || i >= r.length - 2 ? x : (r[i - 1]! + 2 * x + r[i + 1]!) / 4));
   }
   const saida: [number, number][] = [[r[0]!, 0]];
   for (let i = 1; i < pts.length; i++) {
@@ -173,7 +173,15 @@ function encher(pts: [number, number][], passadasFixas?: number, baseFixa = 1): 
     const dr = r[i]! - r[i - 1]!;
     // Mesmo mínimo de subida que perfilDaReceita (15%): com 30%, a base reta (carreiras crescendo para o lado)
     // virava um cone e o corpo ficava pontudo embaixo.
-    saida.push([r[i]!, saida[i - 1]![1] + Math.sqrt(Math.max(passo * passo - dr * dr, (0.15 * passo) ** 2))]);
+    let sobe = Math.sqrt(Math.max(passo * passo - dr * dr, (0.15 * passo) ** 2));
+    // Fechamento como cúpula: nas últimas carreiras, diminuindo, a superfície só fica mais plana perto do topo (subida
+    // por cm de raio nunca maior que na carreira anterior). Sem isto, a suavização fazia um degrau no topo da cabeça.
+    const drAnterior = i >= 2 ? r[i - 1]! - r[i - 2]! : 0;
+    if (i >= pts.length - 4 && dr < 0 && drAnterior < 0) {
+      const inclinacao = (saida[i - 1]![1] - saida[i - 2]![1]) / -drAnterior;
+      sobe = Math.min(sobe, inclinacao * -dr);
+    }
+    saida.push([r[i]!, saida[i - 1]![1] + sobe]);
   }
   return saida;
 }
