@@ -22,6 +22,14 @@ medidas sobre ela. A IA entra só onde precisa interpretar (o que é cada peça,
 montagem). No fim, o código confere a própria receita contra a malha: a **nota receita × malha** é a fração dos
 pontos da prévia calculada que ficam a menos de 0,5 cm da malha.
 
+## Exemplo: o Pou
+
+![Geração completa do Pou no Ponto a Ponto, das fotos à receita com nota 100%](docs/pou-geracao.gif)
+
+Geração completa do Pou ([vídeo em MP4, 1 min 46 s](docs/pou-geracao.mp4)): 5 fotos e 8 cm de altura viram uma receita com
+nota receita × malha de 100% em cerca de 7 minutos (a espera aparece acelerada 16×). O vídeo mostra o progresso de
+cada etapa, a receita, as vistas Malha das fotos, Sobrepor e Lado a lado, e o PDF.
+
 ## Usar
 
 ```bash
